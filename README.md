@@ -11,3 +11,6 @@ Publicación estática desde `dist/`, usando el flujo GitHub Actions en `.github
 node build.mjs
 node --check dist/app.js
 ```
+
+## Instalación como aplicación (PWA)
+Abre la URL de GitHub Pages en un navegador compatible y usa «Instalar app» o el menú del navegador. La primera visita necesita conexión para descargar y almacenar los recursos públicos. Las fotos personales nunca se almacenan en la caché del service worker.

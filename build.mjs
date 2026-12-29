@@ -9,3 +9,6 @@ fs.writeFileSync('dist/.nojekyll','');
 
 fs.mkdirSync('dist/sample',{recursive:true});
 for(const name of ['flores','retrato','paisaje','urbana','nocturna'])fs.copyFileSync('src/samples/'+name+'.jpg','dist/sample/'+name+'.jpg');
+
+for(const name of ['manifest.webmanifest','pwa.js','sw.js'])fs.copyFileSync('src/'+name,'dist/'+name);
+fs.cpSync('src/app-icons','dist/app-icons',{recursive:true});
