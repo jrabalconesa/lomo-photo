@@ -116,7 +116,7 @@ function initExtras(){
 
 const $=s=>document.querySelector(s), canvas=$('#after'), original=$('#before'), wrap=$('#photo'), status=$('#status');
 const controls=[['i','Intensidad',0,100],['s','Saturación',-100,100],['c','Contraste',-100,100],['t','Temperatura',-100,100],['m','Matiz',-100,100],['v','Viñeta',0,100],['g','Grano',0,100],['d','Desenfoque periférico',0,100],['l','Fuga de luz',0,100],['e','Envejecimiento',0,100],['brightness','Brillo',-100,100],['shadows','Sombras',-100,100],['highlights','Altas luces',-100,100],['sharpness','Nitidez',0,100],['bloom','Resplandor',0,100],['halation','Halación',0,100],['grainSize','Tamaño de grano',1,6],['leakSide','Lado de fuga',0,3],['leakSize','Tamaño de fuga',0,100],['leakHue','Tono de fuga',0,360],['shift','Viraje cromático',0,100],['gamma','Gamma',0.3,2,0.01],['black','Punto negro',0,0.2,0.005],['fade','Desvanecimiento',0,0.2,0.005]];
-let preset=PRESETS[2], params={...preset,i:75}, img=null, source=null, fileName='carta-prueba', frame=0, compare=50, mode='compare', saved=[];
+let preset=PRESETS[2], params={...preset,i:75}, img=null, source=null, fileName='muestra-flores', frame=0, compare=50, mode='compare', saved=[];
 try{saved=JSON.parse(localStorage.getItem('lomo-custom')||'[]');if(!Array.isArray(saved))saved=[];saved=saved.filter(p=>p&&typeof p.name==='string').map(p=>({...PRESETS.find(b=>b.name===(p.base||p.name))||PRESETS[2],...p,base:p.base||'Vintage',description:'Personalizado (migrado)'}))}catch{}
 const ctx=canvas.getContext('2d',{willReadFrequently:true}), origCtx=original.getContext('2d',{willReadFrequently:true});
 const previewData=new Map();
@@ -154,7 +154,7 @@ $('#drop').onclick=()=>$('#upload').click();
 $('#photo').ondragover=e=>{e.preventDefault();e.currentTarget.classList.add('drag')};
 $('#photo').ondragleave=e=>e.currentTarget.classList.remove('drag');
 $('#photo').ondrop=e=>{e.preventDefault();e.currentTarget.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)setImage(URL.createObjectURL(f),f.name,true)};
-$('#samples').onclick=()=>setImage('./demo.svg','Carta de prueba');
+$('#samples').onchange=e=>{const val=e.target.value;setImage(val==='chart'?'./demo.svg':'./sample/'+val+'.jpg',val==='chart'?'Carta de color':'Muestra '+e.target.options[e.target.selectedIndex].text)};
 $('#split').oninput=e=>{compare=+e.target.value;mode='compare';setMode()};
 const handle=$('#drag-split');
 function dragCompare(e){const rect=wrap.getBoundingClientRect();compare=Math.max(0,Math.min(100,Math.round((e.clientX-rect.left)/rect.width*100)));mode='compare';setMode()}
@@ -180,4 +180,4 @@ $('#export').onclick=async()=>{if(!img)return;const b=$('#export');b.disabled=tr
  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fileName+'-lomo-'+settings.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+settings.i+'.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);status.textContent='Exportación preparada · '+c.width+' × '+c.height+' px'
  }catch{status.textContent='No se pudo exportar. Prueba con una fotografía de menor tamaño.'}finally{b.disabled=false;$('#quick-export').disabled=false}};
 const q=new URLSearchParams(location.search).get('preset');if(q){const p=PRESETS.find(x=>x.name.toLowerCase()===q.toLowerCase());if(p){preset=p;params={...p,i:75}}}
-makeControls();initExtras();setImage('./demo.svg','Carta de prueba');
+makeControls();initExtras();setImage('./sample/flores.jpg','Muestra flores');

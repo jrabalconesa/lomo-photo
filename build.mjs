@@ -6,3 +6,6 @@ for(const [a,b] of [['page.html','index.html'],['demo.svg','demo.svg'],['logo.sv
 const client='const PRESETS='+JSON.stringify(presets)+';\n'+['engine.js','extras.js','client.js'].map(x=>fs.readFileSync('src/'+x,'utf8')).join('\n');
 fs.writeFileSync('dist/app.js',client);
 fs.writeFileSync('dist/.nojekyll','');
+
+fs.mkdirSync('dist/sample',{recursive:true});
+for(const name of ['flores','retrato','paisaje','urbana','nocturna'])fs.copyFileSync('src/samples/'+name+'.jpg','dist/sample/'+name+'.jpg');
