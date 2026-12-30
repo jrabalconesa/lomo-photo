@@ -14,3 +14,9 @@ node --check dist/app.js
 
 ## Instalación como aplicación (PWA)
 Abre la URL de GitHub Pages en un navegador compatible y usa «Instalar app» o el menú del navegador. La primera visita necesita conexión para descargar y almacenar los recursos públicos. Las fotos personales nunca se almacenan en la caché del service worker.
+
+## Accesos oficiales
+
+- GitHub Pages (editor público): https://jrabalconesa.github.io/lomo-pro/
+- Repositorio: https://github.com/jrabalconesa/lomo-pro
+- Sites (editor privado con MCP): https://lomo-pro.joserabalconesa.chatgpt.site/
