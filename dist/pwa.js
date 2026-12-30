@@ -19,6 +19,6 @@
     document.getElementById('install-close')?.addEventListener('click',()=>{if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open')});
   });
   if('serviceWorker' in navigator&&window.isSecureContext){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.warn('LOMO PRO: instalación offline no disponible',error)));
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.warn('Lomo PRO: instalación offline no disponible',error)));
   }
 })();

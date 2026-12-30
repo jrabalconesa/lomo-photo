@@ -1,5 +1,5 @@
-/* LOMO PRO: only static public app assets are cached, never user photos. */
-const CACHE = 'lomo-pro-v2.1-pwa-20261229-1';
+/* Lomo PRO: only static public app assets are cached, never user photos. */
+const CACHE = 'lomo-pro-v2.1-pwa-20261230-1';
 const base=self.registration.scope;
 const ASSETS=['./','./index.html','./app.js','./pwa.js','./manifest.webmanifest','./logo.svg','./demo.svg','./app-icons/logo-192.png','./app-icons/logo-512.png','./app-icons/logo-maskable-512.png','./app-icons/logo-180.png','./sample/flores.jpg','./sample/retrato.jpg','./sample/paisaje.jpg','./sample/urbana.jpg','./sample/nocturna.jpg'];
 const urls=ASSETS.map(p=>new URL(p,base).href);
