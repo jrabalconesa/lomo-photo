@@ -18,22 +18,22 @@ function opticalBlur(input,w,h,radius,channels=3){
   }
   return src;
 }
-function filterPixels(input,w,h,p){
+function filterPixels(input,w,h,p,blurFn=opticalBlur,fullH=h,yOffset=0){
   const out=new Uint8ClampedArray(input.length), I=clamp(p.i/100,0,1), weight=1-(1-I)*(1-I);
   if(!I){out.set(input);return out}
   const contrast=Math.max(.35,1+p.c/100*1.35),sat=Math.max(0,1+p.s/100*1.35),warm=p.t/100,tint=p.m/100;
   const age=p.e/100,grain=p.g/100*28,vig=p.v/100,leak=p.l/100,blur=p.d/100;
-  const radius=Math.max(1,Math.round(Math.min(w,h)*.012*blur)), sh=p.shadow||[0,0,0],hi=p.highlight||[0,0,0], gamma=p.gamma||1, black=p.black||0, fade=p.fade||0;
-  const type=p.base||p.name, mono=p.s<=-99||type==='Ortho Noir', soft=blur>0?opticalBlur(input,w,h,radius):null;
+  const radius=Math.max(1,Math.round(Math.min(w,fullH)*.012*blur)), sh=p.shadow||[0,0,0],hi=p.highlight||[0,0,0], gamma=p.gamma||1, black=p.black||0, fade=p.fade||0;
+  const type=p.base||p.name, mono=p.s<=-99||type==='Ortho Noir', soft=blur>0?blurFn(input,w,h,radius):null;
   const bloom=(p.bloom||0)/100,halation=(p.halation||0)/100,shift=(p.shift||0)/100;
-  const grainSize=Math.max(1,Math.round((p.grainSize||1)*Math.min(w,h)/1152)), seed=p.seed||21;
+  const grainSize=Math.max(1,Math.round((p.grainSize||1)*Math.min(w,fullH)/1152)), seed=p.seed||21;
   const lightColor=hueRgb(p.leakHue??28,.88,1), leakSize=.48+(p.leakSize??55)/100*1.15;
   let mask=null, halo=null;
-  if(bloom||halation){mask=new Uint8ClampedArray(input.length);for(let i=0;i<input.length;i+=4){const l=.2126*input[i]+.7152*input[i+1]+.0722*input[i+2];mask[i]=255*smooth(155,245,l)}halo=opticalBlur(mask,w,h,Math.max(1,Math.round(Math.min(w,h)*.008*(.6+bloom+halation))),1)}
-  const sharpen=(p.sharpness||0)/100, sharp=sharpen?opticalBlur(input,w,h,1):null;
+  if(bloom||halation){mask=new Uint8ClampedArray(input.length);for(let i=0;i<input.length;i+=4){const l=.2126*input[i]+.7152*input[i+1]+.0722*input[i+2];mask[i]=255*smooth(155,245,l)}halo=blurFn(mask,w,h,Math.max(1,Math.round(Math.min(w,fullH)*.008*(.6+bloom+halation))),1)}
+  const sharpen=(p.sharpness||0)/100, sharp=sharpen?blurFn(input,w,h,1):null;
   const hueNeeded=['Turquoise','Infrared','Metropolis','Retro 92','Green','Purple Haze'].includes(type);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const i=(y*w+x)*4,nx=(x+.5)/w*2-1,ny=(y+.5)/h*2-1,edge=Math.sqrt((nx*nx+ny*ny)/2);
+    const i=(y*w+x)*4,nx=(x+.5)/w*2-1,ny=(y+yOffset+.5)/fullH*2-1,edge=Math.sqrt((nx*nx+ny*ny)/2);
     let r=input[i],g=input[i+1],b=input[i+2];
     if(blur>0){const blend=blur*smooth(.28,.99,edge)*.92;r=r*(1-blend)+soft[i]*blend;g=g*(1-blend)+soft[i+1]*blend;b=b*(1-blend)+soft[i+2]*blend}
     if(sharp){r+=sharpen*.7*(r-sharp[i]);g+=sharpen*.7*(g-sharp[i+1]);b+=sharpen*.7*(b-sharp[i+2])}
@@ -76,7 +76,7 @@ function filterPixels(input,w,h,p){
     const glow=leak*Math.exp(-((lx+1.04)**2*8/leakSize+(ly+.23)**2*1.25/leakSize))*.9;
     if(!mono){r+=(lightColor[0]-r)*glow;g+=(lightColor[1]-g)*glow;b+=(lightColor[2]-b)*glow}
     if(halo){const local=halo[i]/255,ring=Math.max(0,local-mask[i]/255*.48);const haze=bloom*local*.24;r+=(255-r)*haze;g+=(244-g)*haze;b+=(205-b)*haze;if(!mono){r+=halation*ring*285;g+=halation*ring*57;b+=halation*ring*13}}
-    const n=(grainSize>1?(.72*hash(Math.floor(x/grainSize),Math.floor(y/grainSize),seed)+.28*hash(x,y,seed)):hash(x,y,seed))*2*grain*(.40+.60*Math.sin(Math.PI*t));
+    const n=(grainSize>1?(.72*hash(Math.floor(x/grainSize),Math.floor((y+yOffset)/grainSize),seed)+.28*hash(x,y+yOffset,seed)):hash(x,y+yOffset,seed))*2*grain*(.40+.60*Math.sin(Math.PI*t));
     r+=n;g+=n;b+=n;if(mono){const m=.2126*r+.7152*g+.0722*b;r=g=b=m}
     out[i]=clamp(input[i]+(r-input[i])*weight);out[i+1]=clamp(input[i+1]+(g-input[i+1])*weight);out[i+2]=clamp(input[i+2]+(b-input[i+2])*weight);
     if(mono){const m=.2126*out[i]+.7152*out[i+1]+.0722*out[i+2],gray=smooth(0,.75,I);for(let c=0;c<3;c++)out[i+c]+=(m-out[i+c])*gray}
@@ -85,3 +85,44 @@ function filterPixels(input,w,h,p){
   return out;
 }
 if(typeof module!=='undefined')module.exports=filterPixels;
+
+// Export stripes preserve the exact legacy RGBA8 integer rounding, global coordinates,
+// and two vertical blur passes. Margins are discarded only after the complete recipe.
+function classicMargin(w,h,p){
+ if(!p.i)return 0;const b=(p.bloom||0)/100,a=(p.halation||0)/100,blur=p.d/100;
+ return 2*Math.max(blur>0?Math.max(1,Math.round(Math.min(w,h)*.012*blur)):0,b||a?Math.max(1,Math.round(Math.min(w,h)*.008*(.6+b+a))):0,p.sharpness?1:0);
+}
+function filterClassicBand(input,w,h,p,y,n,offset,tonal){
+ const pre=tonal?tonal(input,p.tonal,'pre'):input;
+ const rendered=filterPixels(pre,w,input.length/(4*w),p,opticalBlur,h,offset);
+ const cropped=rendered.slice((y-offset)*w*4,(y-offset+n)*w*4);
+ return tonal?tonal(cropped,p.tonal,'post'):cropped;
+}
+async function render8Bands({width:w,height:h,readBand,data},p,io,writeBand,progress,signal,forceHigh=false,blockRows=128){
+ const high=forceHigh||io.advancedActive(p),margin=high?io.marginFor(w,h,p):classicMargin(w,h,p);
+ const rows=Math.max(1,Math.min(blockRows,Math.floor(1.5e6/w)-2*margin));
+ if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w*h>io.TIFF_LIMIT||(rows+2*margin)*w>6e6)throw Error('Dimensiones o margen óptico excesivo. No se reducirá la resolución.');
+ const check=()=>{if(signal?.aborted)throw new DOMException('Exportación cancelada','AbortError')};
+ for(let y=0;y<h;y+=rows){check();const n=Math.min(rows,h-y),s=Math.max(0,y-margin),e=Math.min(h,y+n+margin),input=data?data.subarray(s*w*4,e*w*4):await readBand(s,e-s);check();
+  if(input.length!==(e-s)*w*4)throw Error('Banda de entrada inválida.');
+  const result=high?io.to8(io.filter16Band(input instanceof Uint16Array?input:Uint16Array.from(input,x=>x*257),w,h,p,y,n,s)):filterClassicBand(input,w,h,p,y,n,s,io.applyTonal);
+  await writeBand(result,y,n,input.subarray((y-s)*w*4,(y-s+n)*w*4));progress?.(Math.round((y+n)*100/h));await new Promise(r=>setTimeout(r,0));
+ }
+ check();
+}
+
+// Exclusive gate for full-resolution operations; previews remain available.
+class OperationGate {
+ constructor(){this.active=null}
+ acquire(label){if(this.active)return null;return this.active={label}}
+ release(token){if(token&&this.active===token){this.active=null;return true}return false}
+}
+const heavyGate=new OperationGate();
+function startHeavy(label,notify){const token=heavyGate.acquire(label);if(!token){notify?.('Espera o cancela «'+heavyGate.active.label+'» antes de iniciar otra operación.');return null}const el=document.querySelector('#heavy-status');if(el){el.hidden=false;el.textContent='En curso: '+label}return token}
+function endHeavy(token){if(heavyGate.release(token)){const el=document.querySelector('#heavy-status');if(el){el.hidden=true;el.textContent=''}}}
+async function histogram8Bands(raster,p,io,progress,signal,forceHigh=false){
+ const make=()=>({bins:Object.fromEntries(['r','g','b','lum'].map(c=>[c,new Uint32Array(256)])),n:0}),original=make(),edited=make();
+ const add=(target,data)=>{const hs=io.tonal.histogram(data);target.n+=hs.n;for(const c in target.bins)for(let i=0;i<256;i++)target.bins[c][i]+=hs.bins[c][i]};
+ await render8Bands(raster,p,io,(result,y,n,input)=>{add(original,input);add(edited,result)},progress,signal,forceHigh);
+ return {original,edited,width:raster.width,height:raster.height};
+}

@@ -1,22 +1,59 @@
-# Lomo PRO V2.1 — Analogue Collection
+# Lomo PRO 2.9.4 — Analogue Collection
 
-Copia pública para GitHub Pages de Lomo PRO, con 30 recetas matemáticas oficiales, intensidad y ajustes manuales, modo automático por escena, comparación, referencia matemática, presets JSON, lotes ZIP y exportación PNG/JPG a resolución original. Compatible con móvil, tablet y PC.
+Editor fotográfico no generativo y de procesamiento local. Catálogo oficial de 30 recetas matemáticas sincronizadas con la skill Lomo PRO V2.1. Intensidad 75 % por defecto; mezcla (1-(1-i/100)^2).
 
-**Privacidad:** todo el procesamiento de fotos y los presets se realizan en el navegador; no se suben imágenes ni se sobrescriben originales. Los archivos personales se han excluido. Se incluyen cinco fotografías sintéticas de demostración autorizadas (flores, retrato, paisaje, urbana y nocturna), reducidas a 1000 × 750 px, y una carta matemática de color. La integración MCP de ChatGPT Sites no forma parte de GitHub Pages.
+- Rápido/manual: catálogo y controles de color, luz, curvas tonales, óptica y textura.
+- Automático: recomendación por tipo de escena elegido por el usuario.
+- Comparativo: original/resultado y dos filtros sobre el mismo original.
+- Referencia: selección de la receta más próxima según estadísticas de color, luz y contraste. No copia contenido.
+- Presets: guardar localmente e importar/exportar JSON V2.1.
+- Lotes: procesamiento local y ZIP de imágenes independientes.
+- Exportación PNG/JPG a dimensiones originales orientadas. Los metadatos pueden variar y JPG tiene pérdida.
 
-Publicación estática desde `dist/`, usando el flujo GitHub Actions en `.github/workflows/pages.yml`.
+Las fotos seleccionadas por el usuario no se envían al servidor ni se sobrescriben. GitHub Pages entrega la interfaz y las muestras sintéticas autorizadas, sin servicios MCP ni autenticación. Estas funciones permanecen en la edición privada de Sites.
 
-## Construir
+## Construcción y validación
+
 ```sh
-node build.mjs
-node --check dist/app.js
+npm run build
+npm test
 ```
-
-## Instalación como aplicación (PWA)
-Abre la URL de GitHub Pages en un navegador compatible y usa «Instalar app» o el menú del navegador. La primera visita necesita conexión para descargar y almacenar los recursos públicos. Las fotos personales nunca se almacenan en la caché del service worker.
 
 ## Accesos oficiales
 
-- GitHub Pages (editor público): https://jrabalconesa.github.io/lomo-pro/
-- Repositorio: https://github.com/jrabalconesa/lomo-pro
-- Sites (editor privado con MCP): https://lomo-pro.joserabalconesa.chatgpt.site/
+- Sites (privado): https://lomo-pro.joserabalconesa.chatgpt.site/
+- GitHub Pages (edición web pública): https://jrabalconesa.github.io/lomo-pro/
+- Repositorio público: https://github.com/jrabalconesa/lomo-pro
+
+## Evolución Sites 2.3.0
+Historial de parámetros, ramas, entrada TIFF y exportación TIFF/PNG de 16 bits, perfil sRGB, progreso y cancelación de salida por bandas. Las recetas V2.1 permanecen congeladas. La ruta clásica de 8 bits se conserva para PNG/JPEG no TIFF. Las pruebas físicas en dispositivos quedan pendientes.
+
+## 2.4.0 (fase tonal)
+Histograma sobre la vista previa; niveles y curvas RGB/R/G/B/luminosidad, pre/post, opacidad y orden. Historial de parámetros integrado. El motor de 16 bits aplica las capas tonales por bandas. Ajustes neutros preservan las recetas.
+
+## 2.5.0 (capas y máscaras)
+20 tipos de capas adicionales, pre/post, grupos, diez fusiones, máscaras analíticas y pincel, combinación secundaria. Filtro Lomo independiente. Exportación de 16 bits por bandas con halos acumulados. Conserva los 30 filtros clásicos y la intensidad predeterminada.
+
+## 2.6.0 (proyectos)
+Guardar y abrir .lomopro ligero/portátil, versiones, ramas y parámetros completos con comprobación del original local. Comparación de versiones. El original no se modifica.
+
+- 2.6.1: perfiles de salida TIFF/PNG16, metadatos optativos sin GPS/serie, calidad JPEG y lote ZIP limitado o secuencial.
+
+- 2.7.0: PWA con iconos verdes, red sin caché propia y diagnóstico sintético rápido/12/24 MP exportable en JSON.
+
+- 2.8.0: motor híbrido de vista previa WebGL2 entero con guardia exacta, selección adaptativa y respaldo CPU.
+
+- 2.8.1: histograma completo a petición, aviso de recorte y cuentagotas de niveles.
+
+- 2.9.0: aislamiento comparativo de capas/grupos y recuperación local optativa sin originales.
+
+- 2.9.1: catálogo buscable, categorías, favoritos, 150 miniaturas y comparación con intensidad independiente.
+
+- 2.9.2: cabecera versión pequeña sin negrita y diagnóstico ampliado para validación física posterior.
+
+- 2.9.3: exportación clásica JPEG/PNG8 por bandas sin alterar la receta original, lectura acotada para salida 16 bits.
+
+- 2.9.4: histograma coherente con formato de salida, estimación y guardia de operaciones de gran consumo.
+
+## Sincronización 2.9.4
+Edición estática pública del editor de Sites; mismo motor y catálogo, rutas relativas al repositorio, PWA con conexión (sin caché de fotografías). Los diagnósticos sintéticos no sustituyen las pruebas físicas de 12/24 MP, instalación y rendimiento en dispositivos.

@@ -1,0 +1,16 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';
+import {project,layers,tonal} from '../src/engine/io.js';
+const presets=JSON.parse(fs.readFileSync('src/presets.json'));
+const controls=new Function('return '+fs.readFileSync('src/client.js','utf8').match(/const controls=(\[.*\]);/)[1])();
+const p=presets[2],node=layers.createLayer('exposure','test');node.params.ev=1;node.mask=layers.defaultMask('brush');node.mask.strokes=[{x:.5,y:.5,r:.04,hardness:.6,flow:.7,erase:false}];
+const state={preset:p,params:{...p,i:75,layers:[node],tonal:tonal.defaultTonal(),lomo:layers.defaultLomo()}},history={version:1,entries:[{label:'Inicio',state}],index:0,branches:[],versions:[{label:'Prueba',state}]};
+const src=new Blob([Uint8Array.from({length:500},(_,i)=>i%256)]),hash=await project.fingerprint(src);
+const metadata={source:{kind:'file',name:'foto.tiff',mime:'image/tiff',hash},history};
+const portable=project.makeProject(metadata,src),loaded=await project.readProject(portable,presets,controls);
+assert.equal(loaded.source.hash,hash);assert.equal(await project.fingerprint(loaded.original),hash);
+assert.equal(loaded.history.versions.length,1);assert.deepEqual(loaded.history.entries[0].state.params.layers[0],node);
+const light=project.makeProject(metadata,null);assert.equal((await project.readProject(light,presets,controls)).original,null);
+await assert.rejects(project.readProject(portable.slice(0,portable.size-2),presets,controls));
+await assert.rejects(project.readProject(project.makeProject({...metadata,source:{...metadata.source,hash:'0'.repeat(64)}},src),presets,controls));
+const bad=structuredClone(metadata);bad.history.entries[0].state.params.i=1000;await assert.rejects(project.readProject(project.makeProject(bad,null),presets,controls));
+console.log('PASS proyecto ligero, portátil, fuente SHA-256 por bloques, versiones, capas/máscaras y rechazo de inconsistencias');

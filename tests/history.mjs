@@ -1,0 +1,10 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const c=vm.createContext({});vm.runInContext(fs.readFileSync('src/history.js','utf8'),c);const H=vm.runInContext('ParameterHistory',c);
+const initial={params:{i:75},preset:{name:'Vintage'}},h=new H(initial);
+const state=i=>({params:{i},preset:{name:'Vintage'}});
+h.commit(state(50),'Intensidad','i');h.commit(state(30),'Intensidad','i');h.endGroup();assert.equal(h.entries.length,2);
+assert.equal(h.undo().params.i,75);assert.equal(h.redo().params.i,30);h.undo();h.commit(state(90),'Intensidad');
+assert.equal(h.branches.length,1);assert.equal(h.restoreBranch(0).params.i,30);assert.equal(h.restoreBranch(0).params.i,90);
+const cur=h.current();cur.params.i=0;assert.equal(h.current().params.i,90);assert.equal(initial.params.i,75);
+const separate=new H(initial);assert.equal(separate.current().params.i,75);assert.equal(h.current().params.i,90);
+console.log('PASS agrupación, historial, ramas, inmutabilidad y separación de imagen');
