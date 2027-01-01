@@ -1,0 +1,29 @@
+{
+  "version": "3.2.0-rc.1",
+  "baseline": "3.1.0-rc.2",
+  "scenario": "Node; Cine Night 75%; TIFF16 sintético; sin geometría; una ejecución por tamaño y versión; entorno de desarrollo, no dispositivos físicos ni mediana controlada",
+  "results": [
+    {
+      "w": 4000,
+      "h": 3000,
+      "baselineMs": 48328,
+      "optimizedMs": 9453,
+      "timeReductionPct": 80.4,
+      "speedup": 5.11,
+      "bytes": 96000970,
+      "sha256Before": "3aa1d7b8233b1bb84ca07c71cbc6749d5ad9a916707d4d67e3d9c391997d1a40",
+      "sha256After": "3aa1d7b8233b1bb84ca07c71cbc6749d5ad9a916707d4d67e3d9c391997d1a40"
+    },
+    {
+      "w": 6000,
+      "h": 4000,
+      "baselineMs": 200228,
+      "optimizedMs": 35019,
+      "timeReductionPct": 82.5,
+      "speedup": 5.72,
+      "bytes": 192001626,
+      "sha256Before": "9db39afc418bd17285d1b8e7d9f849644f679d0d0ce0dca34734a551f01aaa9b",
+      "sha256After": "9db39afc418bd17285d1b8e7d9f849644f679d0d0ce0dca34734a551f01aaa9b"
+    }
+  ]
+}

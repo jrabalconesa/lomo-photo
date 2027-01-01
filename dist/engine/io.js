@@ -57,3 +57,24 @@ export async function encodeRendered16(data,w,h,format,progress,signal,options={
  const writer=format==='tiff16'?tiffWriter(w,h,rows,meta,transform.icc,profile):await png16Writer(w,h,transform.icc,meta,profile);
  try{for(let y=0;y<h;y+=rows){if(signal?.aborted)throw new DOMException('Cancelado','AbortError');const n=Math.min(rows,h-y);await writer.append(transform.convert(data.subarray(y*w*4,(y+n)*w*4)));progress?.(Math.round((y+n)*100/h));await new Promise(r=>setTimeout(r,0))}return await writer.finish()}catch(e){await writer.abort?.();throw e}
 }
+
+// Preview-only incremental checkpoints. The canonical full-resolution path above is unchanged.
+// Each key includes the ordered prefix, original revision, dimensions, depth and algorithm build;
+// stages that follow the edited node are invalidated automatically. No persistent storage.
+export function filter16PreviewCached(data,w,h,p,cache,sourceKey){
+ if(!cache)return filter16(data,w,h,p);
+ let prefix=[sourceKey,w,h,16,'3.2.0'],current=data;
+ const step=(name,settings,fn)=>{prefix.push([name,settings]);const key=JSON.stringify(prefix),hit=cache.get(key);if(hit){current=hit;return}const result=fn(current);if(result!==current)cache.set(key,result);current=result};
+ const pre=(p.tonal||[]).filter(l=>l.stage==='pre'),post=(p.tonal||[]).filter(l=>l.stage==='post'),active=advancedActive(p);
+ const rawParams=Object.fromEntries(Object.entries(p).filter(([k])=>!['geometry','layers','tonal','lomo'].includes(k)));
+ step('pre-tonal',pre,a=>applyTonal(a,p.tonal,'pre'));
+ if(active)for(const l of (p.layers||[]).filter(l=>l.stage==='pre'&&l.enabled&&l.opacity>0))step('pre-layer',[p.seed||21,l],a=>runLayers(a,w,h,{...p,layers:[l]},'pre',0,h));
+ const before=current;
+ step('revelado',[active,rawParams,active?p.lomo?.enabled!==false:true],a=>active&&p.lomo?.enabled===false?a:rawBand(a,w,h,p,0,h,0));
+ if(active){
+  step('fusion-lomo',[p.lomo||null,p.i],a=>compositeLomo(before,a,w,h,0,p));
+  for(const l of (p.layers||[]).filter(l=>l.stage==='post'&&l.enabled&&l.opacity>0))step('post-layer',[p.seed||21,l],a=>runLayers(a,w,h,{...p,layers:[l]},'post',0,h));
+ }
+ step('post-tonal',post,a=>applyTonal(a,p.tonal,'post'));
+ return current;
+}

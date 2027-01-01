@@ -11,7 +11,7 @@ export async function diagnostic(presets,w,h,progress,signal,extended=false){
  const p={...presets[0],i:0};const source={width:w,height:h,readBand:(y,n)=>syntheticBand(w,y,n)};
  let blob=await encode16(source,p,'tiff16',n=>progress?.('Escritura TIFF16 '+n+' %'),signal);
  report.tests.push({test:'Escritura TIFF16 neutra',ok:true,ms:Math.round(now()-t),bytes:blob.size});check();
- t=now();progress?.('Reabriendo TIFF16; espera…');let decoded=await decodeTIFF(blob);check();
+ t=now();progress?.('Reabriendo TIFF16; espera…');let decoded=await decodeTIFF(blob,undefined,signal);check();
  let mismatches=0;
  for(let y=0;y<h;y+=128){check();const expected=syntheticBand(w,y,Math.min(128,h-y)),actual=decoded.data.subarray(y*w*4,y*w*4+expected.length);for(let i=0;i<expected.length;i++)if(expected[i]!==actual[i])mismatches++;progress?.('Verificación exacta '+Math.round(Math.min(h,y+128)*100/h)+' %');await new Promise(r=>setTimeout(r,0));}
  report.tests.push({test:'Relectura TIFF16: dimensiones, profundidad y valores RGBA',ok:decoded.width===w&&decoded.height===h&&decoded.bits===16&&mismatches===0,mismatches,ms:Math.round(now()-t)});
@@ -23,7 +23,7 @@ export async function diagnostic(presets,w,h,progress,signal,extended=false){
   check();const selected={...presets.find(p=>p.name==='Cine Night')||presets[0],i:75},margin=marginFor(w,h,selected);
   t=now();let edited=await encode16(source,selected,'tiff16',n=>progress?.('TIFF16 editado · '+selected.name+' '+n+' %'),signal);check();
   report.tests.push({test:'Render y escritura TIFF16 editado ('+selected.name+' 75%)',ok:true,bytes:edited.size,ms:Math.round(now()-t),preset:selected.name});
-  t=now();progress?.('Reabriendo TIFF16 editado…');let read=await decodeTIFF(edited);check();let differences=0,samples=0;
+  t=now();progress?.('Reabriendo TIFF16 editado…');let read=await decodeTIFF(edited,undefined,signal);check();let differences=0,samples=0;
   // Independently calculated stripes with different boundaries, including top/middle/bottom.
   for(const yy of [...new Set([0,Math.max(0,Math.floor(h/2)-11),Math.max(0,h-19)])]){check();const n=Math.min(19,h-yy),start=Math.max(0,yy-margin),end=Math.min(h,yy+n+margin),expected=filter16Band(syntheticBand(w,start,end-start),w,h,selected,yy,n,start),actual=read.data.subarray(yy*w*4,(yy+n)*w*4);for(let i=0;i<expected.length;i++)if(expected[i]!==actual[i])differences++;samples+=expected.length;await new Promise(r=>setTimeout(r,0))}
   report.tests.push({test:'Relectura editada: dimensiones y muestras RGBA de 3 franjas independientes',ok:read.width===w&&read.height===h&&read.bits===16&&differences===0,mismatches:differences,samples,ms:Math.round(now()-t)});

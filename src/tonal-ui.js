@@ -11,11 +11,16 @@ async function initTonal(){
   try {const raster=pic.lomo16||{width:w,height:h,readBand:(y,n)=>{c.width=w;c.height=n;const cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(pic,0,y,w,n,0,0,w,n);const d=cx.getImageData(0,0,w,n).data;return depth===16?Uint16Array.from(d,x=>x*257):d}};
    if(!pic.lomo16)c=document.createElement('canvas');
    const progress=n=>$('#histogram-full-status').textContent='Analizando '+n+' %';let hs;
-   if(io.geometry.geometryActive(p.geometry)){const plan=io.geometry.planGeometry(w,h,p.geometry),Type=depth===16?Uint16Array:Uint8ClampedArray,edited=io.geometry.geometryCollector(plan,Type),orig=io.geometry.geometryCollector(plan,Type),write=(result,y,n,input)=>{edited.write(result,y,n);orig.write(depth===8&&input instanceof Uint16Array?io.to8(input):input,y,n)};
-   if(depth===16)await io.render16Bands(raster,p,write,progress,job.signal);else await render8Bands(raster,p,io,write,progress,job.signal,!!pic.lomo16);
-   hs={edited:t.histogram(edited.finish()),original:t.histogram(orig.finish()),width:plan.width,height:plan.height};}
-   else hs=depth===16?await fullModule.fullHistogram(raster,p,progress,job.signal):await histogram8Bands(raster,p,io,progress,job.signal,!!pic.lomo16);
-   if(key!==imageKey())throw Error('El ajuste cambió durante el análisis. Recalcula.');full={key,...hs};$('#histogram-full-status').textContent=hs.width+' × '+hs.height+' px · salida sRGB '+depth+' bits antes del perfil ICC y codificación.';draw();
+   const fallback=async()=>{
+    if(io.geometry.geometryActive(p.geometry)){
+     const mod=await import('/engine/stream-histogram.js'),plan=io.geometry.planGeometry(w,h,p.geometry),Type=depth===16?Uint16Array:Uint8ClampedArray,edited=mod.geometryHistogramCollector(plan,Type),orig=mod.geometryHistogramCollector(plan,Type),write=(result,y,n,input)=>{edited.write(result,y,n);orig.write(depth===8&&input instanceof Uint16Array?io.to8(input):input,y,n)};
+     if(depth===16)await io.render16Bands(raster,p,write,progress,job.signal);else await render8Bands(raster,p,io,write,progress,job.signal,!!pic.lomo16);
+     return {edited:edited.finish(),original:orig.finish(),width:plan.width,height:plan.height,geometryStreaming:true};
+    }
+    return depth===16?await fullModule.fullHistogram(raster,p,progress,job.signal):await histogram8Bands(raster,p,io,progress,job.signal,!!pic.lomo16);
+   };
+   const result=await withPerformanceWorker({kind:'histogram',width:w,height:h,params:p,depth,forceHigh:!!pic.lomo16},(y,n)=>raster.data?raster.data.subarray(y*w*4,(y+n)*w*4):raster.readBand(y,n),null,progress,job.signal,fallback);hs=result.result;
+   if(key!==imageKey())throw Error('El ajuste cambió durante el análisis. Recalcula.');full={key,...hs};$('#histogram-full-status').textContent=hs.width+' × '+hs.height+' px · '+result.route+' · salida sRGB '+depth+' bits antes del perfil ICC y codificación.';draw();
   }catch(e){$('#histogram-full-status').textContent=e.name==='AbortError'?'Análisis cancelado.':e.message}
   finally{if(c)c.width=c.height=1;fullJob=null;$('#histogram-full').disabled=false;$('#histogram-cancel').hidden=true;endHeavy(token)}
  };

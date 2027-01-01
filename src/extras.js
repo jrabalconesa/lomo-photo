@@ -14,7 +14,7 @@ async function decodeFile(file,onProgress){
  }
  const url=URL.createObjectURL(file),pic=new Image();try{pic.src=url;await pic.decode();pic.lomoFile=file;return pic}finally{URL.revokeObjectURL(url)}
 }
-async function renderBlob(pic,p,fmt,onProgress,signal,options={}){
+async function renderBlobCPU(pic,p,fmt,onProgress,signal,options={}){
  const w=pic.naturalWidth,h=pic.naturalHeight,io=await getCodec();
  const metadata=pic.lomoFile&&Object.values(options.meta||{}).some(Boolean)?io.selectMetadata(await io.readPhotoMetadata(pic.lomoFile),options.meta):{};
  if(w*h>io.TIFF_LIMIT||w<1||h<1)throw Error('La fotografía supera el límite compatible. No se reducirá su resolución.');
@@ -42,6 +42,25 @@ async function renderBlob(pic,p,fmt,onProgress,signal,options={}){
   await render8Bands(raster,p,io,(result,y,n)=>cx.putImageData(new ImageData(result,w,n),0,y),onProgress,signal,!!pic.lomo16);
   check();const blob=await new Promise(r=>c.toBlob(r,fmt==='png'?'image/png':'image/jpeg',options.quality??.95));check();if(!blob)throw Error('Exportación fallida');return io.embedMetadata(blob,metadata,'srgb');
  }finally{input.width=input.height=1;if(c)c.width=c.height=1}
+}
+
+// Full-resolution work stays local, but runs in a dedicated Worker where supported.
+// The source image remains in the main thread; at most one requested band is copied/ transferred.
+async function renderBlob(pic,p,fmt,onProgress,signal,options={}){
+ const io=await getCodec(),w=pic.naturalWidth,h=pic.naturalHeight,depth=['tiff16','png16'].includes(fmt)?16:8;
+ if(w*h>io.TIFF_LIMIT||w<1||h<1)throw Error('La fotografía supera el límite compatible. No se reducirá su resolución.');
+ const metadata=pic.lomoFile&&Object.values(options.meta||{}).some(Boolean)?io.selectMetadata(await io.readPhotoMetadata(pic.lomoFile),options.meta):{};
+ const plan=io.geometry.planGeometry(w,h,p.geometry);let input=null,output=null,ctx2=null;
+ const read=(y,n)=>{if(pic.lomo16)return pic.lomo16.data.subarray(y*w*4,(y+n)*w*4);input??=document.createElement('canvas');input.width=w;input.height=n;const c=input.getContext('2d',{willReadFrequently:true});c.drawImage(pic,0,y,w,n,0,0,w,n);return c.getImageData(0,0,w,n).data};
+ const write=(band,y,n,width)=>{if(depth!==8||width!==plan.width||band.length!==width*n*4)throw Error('Banda de salida inesperada');if(!output){output=document.createElement('canvas');output.width=plan.width;output.height=plan.height;ctx2=output.getContext('2d',{willReadFrequently:true});if(!ctx2)throw Error('Lienzo de salida no disponible')}ctx2.putImageData(new ImageData(band,width,n),0,y)};
+ try{
+  const {result}=await withPerformanceWorker({kind:'export',width:w,height:h,params:p,format:fmt,depth,forceHigh:!!pic.lomo16,options:{profile:options.profile,metadata}},read,write,onProgress,signal,async()=>({blob:await renderBlobCPU(pic,p,fmt,onProgress,signal,options)}));
+  if(signal?.aborted)throw new DOMException('Exportación cancelada','AbortError');
+  if(result.blob)return result.blob;
+  if(!output||result.width!==output.width||result.height!==output.height)throw Error('Dimensiones de salida inesperadas');
+  const blob=await new Promise(r=>output.toBlob(r,fmt==='png'?'image/png':'image/jpeg',options.quality??.95));
+  if(signal?.aborted)throw new DOMException('Exportación cancelada','AbortError');if(!blob)throw Error('Exportación fallida');onProgress?.(100);return io.embedMetadata(blob,metadata,'srgb');
+ }finally{if(input)input.width=input.height=1;if(output)output.width=output.height=1}
 }
 
 function little(size,write){const buf=new Uint8Array(size);write(new DataView(buf.buffer));return buf}

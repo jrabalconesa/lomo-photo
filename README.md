@@ -1,4 +1,4 @@
-# Lomo PRO 3.1.0-rc.1 — Analogue Collection
+# Lomo PRO 3.2.0 — Analogue Collection
 
 Editor fotográfico no generativo y de procesamiento local. Catálogo oficial de 30 recetas matemáticas sincronizadas con la skill Lomo PRO V2.1. Intensidad 75 % por defecto; mezcla (1-(1-i/100)^2).
 
@@ -60,3 +60,6 @@ Edición estática pública del editor de Sites; mismo motor y catálogo, rutas 
 
 ## Sincronización 3.1.0-rc.1
 Recorte, encuadre, rotación, volteos y enderezado voluntarios, reversibles y matemáticos. Se mantienen los 30 filtros, el historial y los proyectos, con exportación JPEG/PNG/TIFF16/PNG16 y sin ampliar píxeles. La geometría se aplica después del revelado; las máscaras y el grano conservan sus coordenadas originales. Candidata a validación física de 12/24 MP en PC, Mac, iPad y Android. Edición pública estática: rutas relativas y PWA sin caché de fotos; no incluye MCP ni la autenticación privada de Sites.
+
+## Sincronización 3.2.0 — Rendimiento
+Web Worker CPU para exportación, lotes, diagnóstico e histograma completo; bandas transferibles con cancelación inmediata, caché incremental acotada y revelado RGBA16 optimizado sin cambiar las recetas oficiales. Edición pública estática: rutas relativas al repositorio, manifiesto PWA e instalación según el navegador, sin MCP ni autenticación privada. Seis diagnósticos sintéticos del motor en dispositivos físicos, 66/66 controles superados a 12/24 MP en MacBook Pro, Android e iPad; Windows y pruebas manuales pendientes. Las mediciones se realizaron en Sites, no certifican el despliegue Pages. Registro agregado: [VALIDACION_FISICA_3.2.json](docs/VALIDACION_FISICA_3.2.json).\n

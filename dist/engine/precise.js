@@ -10,17 +10,17 @@ function opticalBlur(input,w,h,radius,channels=3){
   for(let pass=0;pass<4;pass++){
     const horizontal=pass%2===0,lines=horizontal?h:w,len=horizontal?w:h;
     for(let line=0;line<lines;line++)for(let c=0;c<channels;c++){
-      const index=j=>horizontal?(line*w+j)*4+c:(j*w+line)*4+c;
-      let sum=0;for(let j=-radius;j<=radius;j++)sum+=src[index(clamp(j,0,len-1))];
-      for(let j=0;j<len;j++){dst[index(j)]=sum/span;sum+=src[index(clamp(j+radius+1,0,len-1))]-src[index(clamp(j-radius,0,len-1))]}
+      const base=horizontal?line*w*4+c:line*4+c,stride=horizontal?4:w*4,max=len-1;
+      let sum=0;for(let j=-radius;j<=radius;j++)sum+=src[base+clamp(j,0,max)*stride];
+      for(let j=0;j<len;j++){dst[base+j*stride]=sum/span;sum+=src[base+clamp(j+radius+1,0,max)*stride]-src[base+clamp(j-radius,0,max)*stride]}
     }
     src=dst;dst=dst===a?b:a;
   }
   return src;
 }
-function filterFloat(input,w,h,p,fullH=h,yOffset=0){
-  const out=new Float32Array(input.length), I=clamp(p.i/100,0,1), weight=1-(1-I)*(1-I);
-  if(!I){out.set(input);return out}
+function filterFloat(input,w,h,p,fullH=h,yOffset=0,startRow=0,endRow=h){
+  const out=new Float32Array((endRow-startRow)*w*4), I=clamp(p.i/100,0,1), weight=1-(1-I)*(1-I);
+  if(!I){out.set(input.subarray(startRow*w*4,endRow*w*4));return out}
   const contrast=Math.max(.35,1+p.c/100*1.35),sat=Math.max(0,1+p.s/100*1.35),warm=p.t/100,tint=p.m/100;
   const age=p.e/100,grain=p.g/100*28,vig=p.v/100,leak=p.l/100,blur=p.d/100;
   const radius=Math.max(1,Math.round(Math.min(w,fullH)*.012*blur)), sh=p.shadow||[0,0,0],hi=p.highlight||[0,0,0], gamma=p.gamma||1, black=p.black||0, fade=p.fade||0;
@@ -32,8 +32,8 @@ function filterFloat(input,w,h,p,fullH=h,yOffset=0){
   if(bloom||halation){mask=new Float32Array(input.length);for(let i=0;i<input.length;i+=4){const l=.2126*input[i]+.7152*input[i+1]+.0722*input[i+2];mask[i]=255*smooth(155,245,l)}halo=opticalBlur(mask,w,h,Math.max(1,Math.round(Math.min(w,fullH)*.008*(.6+bloom+halation))),1)}
   const sharpen=(p.sharpness||0)/100, sharp=sharpen?opticalBlur(input,w,h,1):null;
   const hueNeeded=['Turquoise','Infrared','Metropolis','Retro 92','Green','Purple Haze'].includes(type);
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const i=(y*w+x)*4,nx=(x+.5)/w*2-1,ny=(y+yOffset+.5)/fullH*2-1,edge=Math.sqrt((nx*nx+ny*ny)/2);
+  for(let y=startRow;y<endRow;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4,j=((y-startRow)*w+x)*4,nx=(x+.5)/w*2-1,ny=(y+yOffset+.5)/fullH*2-1,edge=Math.sqrt((nx*nx+ny*ny)/2);
     let r=input[i],g=input[i+1],b=input[i+2];
     if(blur>0){const blend=blur*smooth(.28,.99,edge)*.92;r=r*(1-blend)+soft[i]*blend;g=g*(1-blend)+soft[i+1]*blend;b=b*(1-blend)+soft[i+2]*blend}
     if(sharp){r+=sharpen*.7*(r-sharp[i]);g+=sharpen*.7*(g-sharp[i+1]);b+=sharpen*.7*(b-sharp[i+2])}
@@ -78,9 +78,9 @@ function filterFloat(input,w,h,p,fullH=h,yOffset=0){
     if(halo){const local=halo[i]/255,ring=Math.max(0,local-mask[i]/255*.48);const haze=bloom*local*.24;r+=(255-r)*haze;g+=(244-g)*haze;b+=(205-b)*haze;if(!mono){r+=halation*ring*285;g+=halation*ring*57;b+=halation*ring*13}}
     const n=(grainSize>1?(.72*hash(Math.floor(x/grainSize),Math.floor((y+yOffset)/grainSize),seed)+.28*hash(x,y+yOffset,seed)):hash(x,y+yOffset,seed))*2*grain*(.40+.60*Math.sin(Math.PI*t));
     r+=n;g+=n;b+=n;if(mono){const m=.2126*r+.7152*g+.0722*b;r=g=b=m}
-    out[i]=clamp(input[i]+(r-input[i])*weight);out[i+1]=clamp(input[i+1]+(g-input[i+1])*weight);out[i+2]=clamp(input[i+2]+(b-input[i+2])*weight);
-    if(mono){const m=.2126*out[i]+.7152*out[i+1]+.0722*out[i+2],gray=smooth(0,.75,I);for(let c=0;c<3;c++)out[i+c]+=(m-out[i+c])*gray}
-    out[i+3]=input[i+3];
+    out[j]=clamp(input[i]+(r-input[i])*weight);out[j+1]=clamp(input[i+1]+(g-input[i+1])*weight);out[j+2]=clamp(input[i+2]+(b-input[i+2])*weight);
+    if(mono){const m=.2126*out[j]+.7152*out[j+1]+.0722*out[j+2],gray=smooth(0,.75,I);for(let c=0;c<3;c++)out[j+c]+=(m-out[j+c])*gray}
+    out[j+3]=input[i+3];
   }
   return out;
 }
@@ -88,9 +88,10 @@ function filterFloat(input,w,h,p,fullH=h,yOffset=0){
 export function marginFor(w,h,p){const blur=p.d/100,bloom=(p.bloom||0)/100,halation=(p.halation||0)/100;return 2*Math.max(blur>0?Math.max(1,Math.round(Math.min(w,h)*.012*blur)):0,bloom||halation?Math.max(1,Math.round(Math.min(w,h)*.008*(.6+bloom+halation))):0,p.sharpness?1:0);}
 export function filter16Band(data,w,h,p,y0=0,rows=h,offset=0){
  if(!p.i)return data.slice((y0-offset)*w*4,(y0-offset+rows)*w*4);
- const input=Float32Array.from(data,x=>x/257),n=data.length/(w*4),out=filterFloat(input,w,n,p,h,offset);
+ const input=new Float32Array(data.length);for(let i=0;i<data.length;i++)input[i]=data[i]/257;
+ const n=data.length/(w*4),first=y0-offset,out=filterFloat(input,w,n,p,h,offset,first,first+rows);
  const start=(y0-offset)*w*4,result=new Uint16Array(rows*w*4);
- for(let i=0;i<result.length;i++)result[i]=i%4===3?data[start+i]:Math.max(0,Math.min(65535,Math.round(out[start+i]*257)));
+ for(let i=0;i<result.length;i++)result[i]=i%4===3?data[start+i]:Math.max(0,Math.min(65535,Math.round(out[i]*257)));
  return result;
 }
 export function filter16(data,w,h,p){return filter16Band(data,w,h,p);}

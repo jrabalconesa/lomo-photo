@@ -35,7 +35,16 @@ function makeControls(){
   });syncControls();
 }
 function syncControls(){controls.forEach(([key])=>{$('#ctl-'+key).value=params[key];$('#val-'+key).textContent=params[key]});$('#current').textContent='Lomo '+params.name;$('#quick-current').textContent='Lomo '+params.name;$('#active-desc').textContent=preset.description||'Ajuste personalizado';window.syncTonal?.();window.syncLayers?.();window.syncGeometry?.();catalogDetail()}
-function output(c,data,p){const w=data.width,h=data.height;let rendered;if(codec&&(data.data16||codec.advancedActive(p)))rendered=codec.to8(codec.filter16(data.data16||Uint16Array.from(data.data,x=>x*257),w,h,p));else {const pre=codec?codec.applyTonal(data.data,p.tonal,'pre'):data.data;rendered=filterPixels(pre,w,h,p,c===ctx?previewBlur:opticalBlur);if(codec)rendered=codec.applyTonal(rendered,p.tonal,'post')}if(c===ctx||c===origCtx)putPreview(c,rendered,w,h);else c.putImageData(new ImageData(rendered,w,h),0,0)}
+function output(c,data,p){
+ const w=data.width,h=data.height,high=!!(codec&&(data.data16||codec.advancedActive(p)));
+ // Original-coordinate checkpoint before geometry. Cache only CPU-canonical previews of the current original.
+ const cacheable=!!codec&&data===source&&(c===ctx||c===origCtx)&&(high||c===origCtx||gpuMode==='cpu'||!gpuAvailable);
+ const recipe=cacheable?Object.fromEntries(Object.entries(p).filter(([k])=>k!=='geometry')):null;
+ const key=cacheable?JSON.stringify([imageToken,w,h,high?'rgba16-to8':'rgba8','3.2.0',recipe]):null;
+ let rendered=key?previewCache.get(key):null;
+ if(!rendered){if(high){const a=data.data16||Uint16Array.from(data.data,x=>x*257);rendered=codec.to8(key?codec.filter16PreviewCached(a,w,h,p,previewCache,JSON.stringify([imageToken,w,h,!!data.data16])):codec.filter16(a,w,h,p));}else {const pre=codec?codec.applyTonal(data.data,p.tonal,'pre'):data.data;rendered=filterPixels(pre,w,h,p,c===ctx?previewBlur:opticalBlur);if(codec)rendered=codec.applyTonal(rendered,p.tonal,'post')}if(key&&!gpuUsed)previewCache.set(key,rendered)}
+ if(c===ctx||c===origCtx)putPreview(c,rendered,w,h);else c.putImageData(new ImageData(rendered,w,h),0,0)
+}
 function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(!source)return;gpuUsed=false;output(ctx,source,params);window.drawCompareLeft?.();updateExportEstimate();showGpuState(!!(source.data16||codec?.advancedActive(params)));window.drawTonalHistogram?.()})}
 function applyCompare(){canvas.style.clipPath=mode==='before'?'inset(0 100% 0 0)':mode==='after'?'none':'inset(0 0 0 '+compare+'%)';$('#divider').style.display=mode==='compare'?'block':'none';$('#divider').style.left=compare+'%';$('#split').value=compare;window.syncClippingOverlay?.()}
 function select(p){endSlider();const edits=Object.fromEntries(['tonal','layers','lomo','geometry'].filter(k=>params[k]!==undefined).map(k=>[k,params[k]]));preset=p;params={...p,i:p.i??75,...edits};record('Filtro '+p.name);syncControls();updateSelected();schedule()}
@@ -47,7 +56,7 @@ function renderPresets(){const list=$('#presets');list.replaceChildren();const m
 }}
 async function setImage(url,name,release=false,file=null){
  const loadLock=startHeavy('lectura de fotografía',s=>status.textContent=s);if(!loadLock){if(activeScene)$('#samples').value=activeScene.split('/').pop();return false;}
- const token=++imageToken;status.textContent='Cargando fotografía…';
+ previewCache.clear();const token=++imageToken;status.textContent='Cargando fotografía…';
  let next;try{if(file)next=await decodeFile(file,n=>{if(token===imageToken)status.textContent='Leyendo TIFF '+n+' %'});else{next=new Image();next.src=url;await next.decode()}}catch(e){if(token===imageToken)status.textContent='No se pudo abrir: '+e.message;return}
  finally{if(release&&url)URL.revokeObjectURL(url);endHeavy(loadLock)}
  if(token!==imageToken)return;
@@ -88,7 +97,7 @@ $('#cancel-export').onclick=()=>exportController?.abort();
 $('#export').onclick=async()=>{if(!img)return;const lock=startHeavy('exportación',s=>status.textContent=s);if(!lock)return;const b=$('#export'),picture=img,name=fileName,settings=cloneState(params),format=$('#format').value,options=exportSettings();
  b.disabled=true;$('#quick-export').disabled=true;exportController=new AbortController();$('#cancel-export').hidden=false;
  status.textContent='Procesando a resolución original…';await new Promise(r=>setTimeout(r,30));
- try{const blob=await renderBlob(picture,settings,format,n=>status.textContent='Exportando '+n+' %',exportController.signal,options);
+ try{const blob=await renderBlob(picture,settings,format,n=>status.textContent='Exportando '+n+' % · '+lastHeavyRoute,exportController.signal,options);
  if(exportController.signal.aborted)throw new DOMException('Exportación cancelada','AbortError');saveBlob(blob,resultName(name,settings,format));const dimensions=codec.geometry.planGeometry(picture.naturalWidth,picture.naturalHeight,settings.geometry);status.textContent='Exportación preparada · '+dimensions.width+' × '+dimensions.height+' px';
  }catch(e){status.textContent=e.name==='AbortError'?'Exportación cancelada.':'No se pudo exportar: '+e.message}finally{exportController=null;$('#cancel-export').hidden=true;b.disabled=false;$('#quick-export').disabled=false;endHeavy(lock)}};
 const q=new URLSearchParams(location.search).get('preset');if(q){const p=PRESETS.find(x=>x.name.toLowerCase()===q.toLowerCase());if(p){preset=p;params={...p,i:75};initialState.preset=cloneState(preset);initialState.params=cloneState(params)}}

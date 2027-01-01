@@ -26,8 +26,8 @@ export function planGeometry(w,h,raw){
 }
 export function pointInSource(p,x,y){const u=x-(p.width-1)/2,v=y-(p.height-1)/2;return [p.cx-.5+p.a*u+p.b*v,p.cy-.5+p.d*u+p.e*v]}
 // Writer receives consecutive full-width, fully developed source bands. One previous row retained for bilinear sampling.
-export function geometryCollector(p,Type=Uint8ClampedArray){
- const dst=new Type(p.width*p.height*4),W=p.w,H=p.h,ow=p.width,oh=p.height,mx=p.cx-.5-p.a*(ow-1)/2-p.b*(oh-1)/2,my=p.cy-.5-p.d*(ow-1)/2-p.e*(oh-1)/2;
+export function geometryCollector(p,Type=Uint8ClampedArray,onPixel=null){
+ const dst=new Type(onPixel?4:p.width*p.height*4),W=p.w,H=p.h,ow=p.width,oh=p.height,mx=p.cx-.5-p.a*(ow-1)/2-p.b*(oh-1)/2,my=p.cy-.5-p.d*(ow-1)/2-p.e*(oh-1)/2;
  let previous=null,next=0,written=0;
  function write(data,y,n){
   if(y!==next||data.length!==n*W*4)throw Error('Banda geométrica inválida');
@@ -42,16 +42,16 @@ export function geometryCollector(p,Type=Uint8ClampedArray){
    else{const t1=(lo-sy0)/p.d,t2=(hi-sy0)/p.d;start=Math.max(0,Math.floor(Math.min(t1,t2))-1);end=Math.min(ow-1,Math.ceil(Math.max(t1,t2))+1)}
    for(let i=start;i<=end;i++){
     const sx=clamp(sx0+p.a*i,0,W-1),sy=clamp(sy0+p.d*i,0,H-1),ix=p.orthogonal?Math.round(sx):Math.floor(sx),iy=p.orthogonal?Math.round(sy):Math.floor(sy);
-    if(iy<first||iy>last)continue;const k=(j*ow+i)*4;
+    if(iy<first||iy>last)continue;const k=onPixel?0:(j*ow+i)*4;
     if(p.orthogonal){for(let ch=0;ch<4;ch++)dst[k+ch]=at(ix,iy,ch)}
     else{const nx=Math.min(W-1,ix+1),ny=Math.min(H-1,iy+1),u=sx-ix,v=sy-iy,A=(1-u)*(1-v),B=u*(1-v),C=(1-u)*v,D=u*v;
      const alpha=A*at(ix,iy,3)+B*at(nx,iy,3)+C*at(ix,ny,3)+D*at(nx,ny,3);dst[k+3]=Math.round(alpha);
      for(let ch=0;ch<3;ch++)dst[k+ch]=alpha?Math.round((A*at(ix,iy,ch)*at(ix,iy,3)+B*at(nx,iy,ch)*at(nx,iy,3)+C*at(ix,ny,ch)*at(ix,ny,3)+D*at(nx,ny,ch)*at(nx,ny,3))/alpha):0;
-    }written++;
+    }if(onPixel)onPixel(dst);written++;
    }
   }
   previous=data.slice((n-1)*W*4);next=y+n;
  }
- return {write,finish(){if(next!==H||written!==ow*oh)throw Error('Transformación incompleta: '+written+'/'+ow*oh);return dst}}
+ return {write,finish(){if(next!==H||written!==ow*oh)throw Error('Transformación incompleta: '+written+'/'+ow*oh);return onPixel?null:dst}}
 }
 export function transformGeometry(data,w,h,raw){const p=planGeometry(w,h,raw);if(!geometryActive(raw))return {data,width:w,height:h};const writer=geometryCollector(p,data.constructor);writer.write(data,0,h);return {data:writer.finish(),width:p.width,height:p.height}}

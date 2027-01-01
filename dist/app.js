@@ -128,6 +128,53 @@ async function histogram8Bands(raster,p,io,progress,signal,forceHigh=false){
  return {original,edited,width:raster.width,height:raster.height};
 }
 
+let jobSequence=0,workerActive=null,workerRoute='auto',lastHeavyRoute='CPU (principal)',lastWorkerError='';
+function routeStatus(text){lastHeavyRoute=text;const el=document.getElementById('performance-status');if(el)el.textContent=text}
+class WorkerUnavailable extends Error{constructor(message){super(message);this.name='WorkerUnavailable'}}
+function runPerformanceJob(job,readBand,writeBand,progress,signal){
+ if(workerRoute==='cpu'||typeof Worker==='undefined')return Promise.reject(new WorkerUnavailable('Worker desactivado o no compatible'));
+ if(workerActive)return Promise.reject(Error('Ya hay un trabajo activo'));
+ if(signal?.aborted)return Promise.reject(new DOMException('Cancelado','AbortError'));
+ return new Promise((resolve,reject)=>{
+  let worker;try{worker=new Worker('./engine/performance-worker.js',{type:'module',name:'Lomo PRO local'})}catch(e){reject(new WorkerUnavailable(e.message));return}
+  const jobId=++jobSequence,t=performance.now();workerActive=worker;let started=false,closed=false;
+  const clear=()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);worker.terminate();if(workerActive===worker)workerActive=null};
+  const finish=(error,result)=>{if(closed)return;closed=true;clear();error?reject(error):resolve({result,elapsedMs:Math.round(performance.now()-t),route:'Web Worker CPU'})};
+  const cancel=()=>finish(new DOMException('Cancelado','AbortError'));
+  const timer=setTimeout(()=>finish(new WorkerUnavailable('No se pudo iniciar Web Worker')),5000);
+  signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted){cancel();return}
+  worker.onerror=e=>{e.preventDefault();finish(started?Error('El proceso en segundo plano se interrumpió. Puede reintentar con CPU principal.'):new WorkerUnavailable(e.message||'Worker no compatible'))};
+  worker.onmessageerror=()=>finish(started?Error('No se recibió el resultado de la operación.'):new WorkerUnavailable('No se pudo iniciar el trabajador'));
+  worker.onmessage=async({data:m})=>{
+   if(closed)return;
+   if(m.type==='ready'){if(started||m.protocol!==1){finish(new WorkerUnavailable('Protocolo no compatible'));return}started=true;clearTimeout(timer);routeStatus('Web Worker CPU · cálculo local en segundo plano');try{worker.postMessage({type:'start',jobId,job})}catch(e){finish(new WorkerUnavailable(e.message))}return}
+   if(m.jobId!==jobId)return;
+   if(m.type==='progress'){progress?.(m.value);return}
+   if(m.type==='done'){finish(null,m.result);return}
+   if(m.type==='error'){const e=m.name==='AbortError'?new DOMException(m.error,'AbortError'):Error(m.error);finish(e);return}
+   try{
+    if(m.type==='read'){
+     const original=await readBand(m.y,m.n);
+     // The original may be a view into a decoded TIFF: copy only requested rows.
+     const band=original.slice();if(closed)return;
+     worker.postMessage({type:'response',jobId,id:m.id,band},[band.buffer]);
+    }else if(m.type==='write'){await writeBand(m.band,m.y,m.n,m.w);if(!closed)worker.postMessage({type:'response',jobId,id:m.id})}
+   }catch(e){if(!closed)finish(e)}
+  };
+ });
+}
+async function withPerformanceWorker(job,reader,writer,progress,signal,fallback){
+ try{return await runPerformanceJob(job,reader,writer,progress,signal)}
+ catch(e){if(e.name!=='WorkerUnavailable')throw e;lastWorkerError=e.message;routeStatus('CPU principal · '+e.message);const t=performance.now(),result=await fallback();return {result,elapsedMs:Math.round(performance.now()-t),route:'CPU principal',fallbackReason:e.message}}
+}
+class ByteLRU {
+ constructor(limit){this.limit=limit;this.bytes=0;this.entries=new Map()}
+ get(key){const v=this.entries.get(key);if(!v)return null;this.entries.delete(key);this.entries.set(key,v);return v.data}
+ set(key,data){const size=data.byteLength+key.length*2;if(size>this.limit)return;const old=this.entries.get(key);if(old){this.bytes-=old.size;this.entries.delete(key)}while(this.bytes+size>this.limit&&this.entries.size){const k=this.entries.keys().next().value;this.bytes-=this.entries.get(k).size;this.entries.delete(k)}this.entries.set(key,{data,size});this.bytes+=size}
+ clear(){this.entries.clear();this.bytes=0}
+}
+const previewCache=new ByteLRU(16*1024*1024);
+
 // Historial de parámetros, nunca almacena ni copia imágenes.
 const cloneState = value => JSON.parse(JSON.stringify(value));
 class ParameterHistory {
@@ -174,7 +221,7 @@ async function decodeFile(file,onProgress){
  }
  const url=URL.createObjectURL(file),pic=new Image();try{pic.src=url;await pic.decode();pic.lomoFile=file;return pic}finally{URL.revokeObjectURL(url)}
 }
-async function renderBlob(pic,p,fmt,onProgress,signal,options={}){
+async function renderBlobCPU(pic,p,fmt,onProgress,signal,options={}){
  const w=pic.naturalWidth,h=pic.naturalHeight,io=await getCodec();
  const metadata=pic.lomoFile&&Object.values(options.meta||{}).some(Boolean)?io.selectMetadata(await io.readPhotoMetadata(pic.lomoFile),options.meta):{};
  if(w*h>io.TIFF_LIMIT||w<1||h<1)throw Error('La fotografía supera el límite compatible. No se reducirá su resolución.');
@@ -202,6 +249,25 @@ async function renderBlob(pic,p,fmt,onProgress,signal,options={}){
   await render8Bands(raster,p,io,(result,y,n)=>cx.putImageData(new ImageData(result,w,n),0,y),onProgress,signal,!!pic.lomo16);
   check();const blob=await new Promise(r=>c.toBlob(r,fmt==='png'?'image/png':'image/jpeg',options.quality??.95));check();if(!blob)throw Error('Exportación fallida');return io.embedMetadata(blob,metadata,'srgb');
  }finally{input.width=input.height=1;if(c)c.width=c.height=1}
+}
+
+// Full-resolution work stays local, but runs in a dedicated Worker where supported.
+// The source image remains in the main thread; at most one requested band is copied/ transferred.
+async function renderBlob(pic,p,fmt,onProgress,signal,options={}){
+ const io=await getCodec(),w=pic.naturalWidth,h=pic.naturalHeight,depth=['tiff16','png16'].includes(fmt)?16:8;
+ if(w*h>io.TIFF_LIMIT||w<1||h<1)throw Error('La fotografía supera el límite compatible. No se reducirá su resolución.');
+ const metadata=pic.lomoFile&&Object.values(options.meta||{}).some(Boolean)?io.selectMetadata(await io.readPhotoMetadata(pic.lomoFile),options.meta):{};
+ const plan=io.geometry.planGeometry(w,h,p.geometry);let input=null,output=null,ctx2=null;
+ const read=(y,n)=>{if(pic.lomo16)return pic.lomo16.data.subarray(y*w*4,(y+n)*w*4);input??=document.createElement('canvas');input.width=w;input.height=n;const c=input.getContext('2d',{willReadFrequently:true});c.drawImage(pic,0,y,w,n,0,0,w,n);return c.getImageData(0,0,w,n).data};
+ const write=(band,y,n,width)=>{if(depth!==8||width!==plan.width||band.length!==width*n*4)throw Error('Banda de salida inesperada');if(!output){output=document.createElement('canvas');output.width=plan.width;output.height=plan.height;ctx2=output.getContext('2d',{willReadFrequently:true});if(!ctx2)throw Error('Lienzo de salida no disponible')}ctx2.putImageData(new ImageData(band,width,n),0,y)};
+ try{
+  const {result}=await withPerformanceWorker({kind:'export',width:w,height:h,params:p,format:fmt,depth,forceHigh:!!pic.lomo16,options:{profile:options.profile,metadata}},read,write,onProgress,signal,async()=>({blob:await renderBlobCPU(pic,p,fmt,onProgress,signal,options)}));
+  if(signal?.aborted)throw new DOMException('Exportación cancelada','AbortError');
+  if(result.blob)return result.blob;
+  if(!output||result.width!==output.width||result.height!==output.height)throw Error('Dimensiones de salida inesperadas');
+  const blob=await new Promise(r=>output.toBlob(r,fmt==='png'?'image/png':'image/jpeg',options.quality??.95));
+  if(signal?.aborted)throw new DOMException('Exportación cancelada','AbortError');if(!blob)throw Error('Exportación fallida');onProgress?.(100);return io.embedMetadata(blob,metadata,'srgb');
+ }finally{if(input)input.width=input.height=1;if(output)output.width=output.height=1}
 }
 
 function little(size,write){const buf=new Uint8Array(size);write(new DataView(buf.buffer));return buf}
@@ -262,11 +328,16 @@ async function initTonal(){
   try {const raster=pic.lomo16||{width:w,height:h,readBand:(y,n)=>{c.width=w;c.height=n;const cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(pic,0,y,w,n,0,0,w,n);const d=cx.getImageData(0,0,w,n).data;return depth===16?Uint16Array.from(d,x=>x*257):d}};
    if(!pic.lomo16)c=document.createElement('canvas');
    const progress=n=>$('#histogram-full-status').textContent='Analizando '+n+' %';let hs;
-   if(io.geometry.geometryActive(p.geometry)){const plan=io.geometry.planGeometry(w,h,p.geometry),Type=depth===16?Uint16Array:Uint8ClampedArray,edited=io.geometry.geometryCollector(plan,Type),orig=io.geometry.geometryCollector(plan,Type),write=(result,y,n,input)=>{edited.write(result,y,n);orig.write(depth===8&&input instanceof Uint16Array?io.to8(input):input,y,n)};
-   if(depth===16)await io.render16Bands(raster,p,write,progress,job.signal);else await render8Bands(raster,p,io,write,progress,job.signal,!!pic.lomo16);
-   hs={edited:t.histogram(edited.finish()),original:t.histogram(orig.finish()),width:plan.width,height:plan.height};}
-   else hs=depth===16?await fullModule.fullHistogram(raster,p,progress,job.signal):await histogram8Bands(raster,p,io,progress,job.signal,!!pic.lomo16);
-   if(key!==imageKey())throw Error('El ajuste cambió durante el análisis. Recalcula.');full={key,...hs};$('#histogram-full-status').textContent=hs.width+' × '+hs.height+' px · salida sRGB '+depth+' bits antes del perfil ICC y codificación.';draw();
+   const fallback=async()=>{
+    if(io.geometry.geometryActive(p.geometry)){
+     const mod=await import('./engine/stream-histogram.js'),plan=io.geometry.planGeometry(w,h,p.geometry),Type=depth===16?Uint16Array:Uint8ClampedArray,edited=mod.geometryHistogramCollector(plan,Type),orig=mod.geometryHistogramCollector(plan,Type),write=(result,y,n,input)=>{edited.write(result,y,n);orig.write(depth===8&&input instanceof Uint16Array?io.to8(input):input,y,n)};
+     if(depth===16)await io.render16Bands(raster,p,write,progress,job.signal);else await render8Bands(raster,p,io,write,progress,job.signal,!!pic.lomo16);
+     return {edited:edited.finish(),original:orig.finish(),width:plan.width,height:plan.height,geometryStreaming:true};
+    }
+    return depth===16?await fullModule.fullHistogram(raster,p,progress,job.signal):await histogram8Bands(raster,p,io,progress,job.signal,!!pic.lomo16);
+   };
+   const result=await withPerformanceWorker({kind:'histogram',width:w,height:h,params:p,depth,forceHigh:!!pic.lomo16},(y,n)=>raster.data?raster.data.subarray(y*w*4,(y+n)*w*4):raster.readBand(y,n),null,progress,job.signal,fallback);hs=result.result;
+   if(key!==imageKey())throw Error('El ajuste cambió durante el análisis. Recalcula.');full={key,...hs};$('#histogram-full-status').textContent=hs.width+' × '+hs.height+' px · '+result.route+' · salida sRGB '+depth+' bits antes del perfil ICC y codificación.';draw();
   }catch(e){$('#histogram-full-status').textContent=e.name==='AbortError'?'Análisis cancelado.':e.message}
   finally{if(c)c.width=c.height=1;fullJob=null;$('#histogram-full').disabled=false;$('#histogram-cancel').hidden=true;endHeavy(token)}
  };
@@ -639,7 +710,16 @@ function makeControls(){
   });syncControls();
 }
 function syncControls(){controls.forEach(([key])=>{$('#ctl-'+key).value=params[key];$('#val-'+key).textContent=params[key]});$('#current').textContent='Lomo '+params.name;$('#quick-current').textContent='Lomo '+params.name;$('#active-desc').textContent=preset.description||'Ajuste personalizado';window.syncTonal?.();window.syncLayers?.();window.syncGeometry?.();catalogDetail()}
-function output(c,data,p){const w=data.width,h=data.height;let rendered;if(codec&&(data.data16||codec.advancedActive(p)))rendered=codec.to8(codec.filter16(data.data16||Uint16Array.from(data.data,x=>x*257),w,h,p));else {const pre=codec?codec.applyTonal(data.data,p.tonal,'pre'):data.data;rendered=filterPixels(pre,w,h,p,c===ctx?previewBlur:opticalBlur);if(codec)rendered=codec.applyTonal(rendered,p.tonal,'post')}if(c===ctx||c===origCtx)putPreview(c,rendered,w,h);else c.putImageData(new ImageData(rendered,w,h),0,0)}
+function output(c,data,p){
+ const w=data.width,h=data.height,high=!!(codec&&(data.data16||codec.advancedActive(p)));
+ // Original-coordinate checkpoint before geometry. Cache only CPU-canonical previews of the current original.
+ const cacheable=!!codec&&data===source&&(c===ctx||c===origCtx)&&(high||c===origCtx||gpuMode==='cpu'||!gpuAvailable);
+ const recipe=cacheable?Object.fromEntries(Object.entries(p).filter(([k])=>k!=='geometry')):null;
+ const key=cacheable?JSON.stringify([imageToken,w,h,high?'rgba16-to8':'rgba8','3.2.0',recipe]):null;
+ let rendered=key?previewCache.get(key):null;
+ if(!rendered){if(high){const a=data.data16||Uint16Array.from(data.data,x=>x*257);rendered=codec.to8(key?codec.filter16PreviewCached(a,w,h,p,previewCache,JSON.stringify([imageToken,w,h,!!data.data16])):codec.filter16(a,w,h,p));}else {const pre=codec?codec.applyTonal(data.data,p.tonal,'pre'):data.data;rendered=filterPixels(pre,w,h,p,c===ctx?previewBlur:opticalBlur);if(codec)rendered=codec.applyTonal(rendered,p.tonal,'post')}if(key&&!gpuUsed)previewCache.set(key,rendered)}
+ if(c===ctx||c===origCtx)putPreview(c,rendered,w,h);else c.putImageData(new ImageData(rendered,w,h),0,0)
+}
 function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(!source)return;gpuUsed=false;output(ctx,source,params);window.drawCompareLeft?.();updateExportEstimate();showGpuState(!!(source.data16||codec?.advancedActive(params)));window.drawTonalHistogram?.()})}
 function applyCompare(){canvas.style.clipPath=mode==='before'?'inset(0 100% 0 0)':mode==='after'?'none':'inset(0 0 0 '+compare+'%)';$('#divider').style.display=mode==='compare'?'block':'none';$('#divider').style.left=compare+'%';$('#split').value=compare;window.syncClippingOverlay?.()}
 function select(p){endSlider();const edits=Object.fromEntries(['tonal','layers','lomo','geometry'].filter(k=>params[k]!==undefined).map(k=>[k,params[k]]));preset=p;params={...p,i:p.i??75,...edits};record('Filtro '+p.name);syncControls();updateSelected();schedule()}
@@ -651,7 +731,7 @@ function renderPresets(){const list=$('#presets');list.replaceChildren();const m
 }}
 async function setImage(url,name,release=false,file=null){
  const loadLock=startHeavy('lectura de fotografía',s=>status.textContent=s);if(!loadLock){if(activeScene)$('#samples').value=activeScene.split('/').pop();return false;}
- const token=++imageToken;status.textContent='Cargando fotografía…';
+ previewCache.clear();const token=++imageToken;status.textContent='Cargando fotografía…';
  let next;try{if(file)next=await decodeFile(file,n=>{if(token===imageToken)status.textContent='Leyendo TIFF '+n+' %'});else{next=new Image();next.src=url.startsWith('/sample/')?'.'+url+'.jpg':url;await next.decode()}}catch(e){if(token===imageToken)status.textContent='No se pudo abrir: '+e.message;return}
  finally{if(release&&url)URL.revokeObjectURL(url);endHeavy(loadLock)}
  if(token!==imageToken)return;
@@ -692,7 +772,7 @@ $('#cancel-export').onclick=()=>exportController?.abort();
 $('#export').onclick=async()=>{if(!img)return;const lock=startHeavy('exportación',s=>status.textContent=s);if(!lock)return;const b=$('#export'),picture=img,name=fileName,settings=cloneState(params),format=$('#format').value,options=exportSettings();
  b.disabled=true;$('#quick-export').disabled=true;exportController=new AbortController();$('#cancel-export').hidden=false;
  status.textContent='Procesando a resolución original…';await new Promise(r=>setTimeout(r,30));
- try{const blob=await renderBlob(picture,settings,format,n=>status.textContent='Exportando '+n+' %',exportController.signal,options);
+ try{const blob=await renderBlob(picture,settings,format,n=>status.textContent='Exportando '+n+' % · '+lastHeavyRoute,exportController.signal,options);
  if(exportController.signal.aborted)throw new DOMException('Exportación cancelada','AbortError');saveBlob(blob,resultName(name,settings,format));const dimensions=codec.geometry.planGeometry(picture.naturalWidth,picture.naturalHeight,settings.geometry);status.textContent='Exportación preparada · '+dimensions.width+' × '+dimensions.height+' px';
  }catch(e){status.textContent=e.name==='AbortError'?'Exportación cancelada.':'No se pudo exportar: '+e.message}finally{exportController=null;$('#cancel-export').hidden=true;b.disabled=false;$('#quick-export').disabled=false;endHeavy(lock)}};
 const q=new URLSearchParams(location.search).get('preset');if(q){const p=PRESETS.find(x=>x.name.toLowerCase()===q.toLowerCase());if(p){preset=p;params={...p,i:75};initialState.preset=cloneState(preset);initialState.params=cloneState(params)}}
@@ -701,29 +781,55 @@ $('#format').addEventListener('change',updateExportEstimate);
 makeControls();refreshHistory();initExtras();initTonal();initLayers();initProjects();initGpu();initCatalog();initGeometry();setImage('/sample/flores','Muestra flores');
 
 (function(){
-let deferredInstall=null,controller=null,diagResult=null;
+let deferredInstall=null,controller=null,diagResult=null,installOfferSeen=false,installOutcome=null,installError=null;
+const DIAG_BUILD='3.2.0',manualChecks=[
+ ['gestos','Pinza/arrastre/asas o rueda/trackpad y teclado'],
+ ['formats','Recorte 1:1, 16:9 vertical, libre y personalizado'],
+ ['geometry','Giro, volteo, enderezado, zoom y límites sin bordes'],
+ ['cancel','Cancelar sin cambios; aplicar, deshacer y rehacer'],
+ ['export','Abrir TIFF16/PNG16 reales; encuadre correcto y sin guías'],
+ ['install','Instalación/arranque PWA e icono verde Lomo'],
+ ['project','Guardar y reabrir proyecto con geometría'],
+ ['batch','Exportación/lote y cancelación sin bloqueo permanente']
+];
 const el=id=>document.getElementById(id);
 const standalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-function installHint(){el('install-status').textContent=standalone()?'Ejecutando en modo aplicación.':deferredInstall?'Instalación disponible en este navegador.':'iPad/iPhone: Safari → Compartir → Añadir a pantalla de inicio. Android/Chrome: menú → Instalar aplicación o Añadir a pantalla de inicio. Mac: Safari → Archivo → Añadir al Dock, o Chrome → Instalar. Requiere conexión.'}
-window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstall=event;installHint()});
-window.addEventListener('appinstalled',()=>{deferredInstall=null;installHint()});
-el('install-app').onclick=async()=>{if(deferredInstall){const e=deferredInstall;deferredInstall=null;try{await e.prompt();await e.userChoice}catch{}installHint()}else{el('device-panel').open=true;installHint();el('device-panel').scrollIntoView({block:'center',behavior:'smooth'})}};
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(installHint).catch(()=>{installHint();el('install-status').textContent+=' No se pudo registrar el servicio de instalación en este navegador.'});
+for(const [id,label] of manualChecks){
+ const l=document.createElement('label');l.htmlFor='diag-manual-'+id;l.textContent=label;
+ const select=document.createElement('select');select.id=l.htmlFor;
+ for(const [value,name] of [['pending','Pendiente'],['passed','Superado'],['failed','Fallo'],['na','No evaluado / no aplica']])select.add(new Option(name,value));
+ el('diag-manual').append(l,select);
+}
+const manualReport=()=>({scope:'Declaración manual del usuario; independiente del resultado sintético',checks:manualChecks.map(([id,label])=>({id,label,status:el('diag-manual-'+id).value}))});
+el('diag-suite').onchange=()=>{el('diag-extended').disabled=el('diag-suite').value==='geometry'};
+el('device-type').onchange=()=>{for(const [id] of manualChecks)el('diag-manual-'+id).value='pending'};
+function installHint(){const base=standalone()?'Ejecutando en modo aplicación.':deferredInstall?'Instalación disponible en este navegador.':'iPad/iPhone: Safari → Compartir → Añadir a pantalla de inicio. Android/Chrome: menú → Instalar aplicación o Añadir a pantalla de inicio. Si Chrome no ofrece la instalación, abre esta dirección desde Chrome normal; la versión web puede utilizarse sin instalar. Mac: Safari → Archivo → Añadir al Dock, o Chrome → Instalar. Requiere conexión.';el('install-status').textContent=base+(installError?' '+installError:installOutcome==='dismissed'?' Instalación cancelada.':'')}
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstall=event;installOfferSeen=true;installError=null;installHint()});
+window.addEventListener('appinstalled',()=>{deferredInstall=null;installOutcome='installed-event';installHint()});
+el('install-app').onclick=async()=>{if(deferredInstall){const e=deferredInstall;deferredInstall=null;try{await e.prompt();installOutcome=(await e.userChoice)?.outcome||null;installError=null}catch(error){installError='Chrome no pudo completar la instalación. Puedes utilizar el editor en el navegador.';installOutcome='error'}installHint()}else{el('device-panel').open=true;installHint();el('device-panel').scrollIntoView({block:'center',behavior:'smooth'})}};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{installHint();reg.update().catch(()=>{})}).catch(()=>{installError='No se pudo registrar el servicio de instalación en este navegador.';installHint()});
 installHint();
 el('diag-cancel').onclick=()=>controller?.abort();
+el('performance-route').onchange=e=>{workerRoute=e.target.value;routeStatus(workerRoute==='cpu'?'CPU principal · selección manual':'Automático · Web Worker si compatible')};
 el('diag-run').onclick=async()=>{
  if(controller)return;const lock=startHeavy('diagnóstico',s=>el('diag-status').textContent=s);if(!lock)return;
  controller=new AbortController();const signal=controller.signal;diagResult=null;
- el('diag-run').disabled=true;el('diag-cancel').hidden=false;el('diag-download').hidden=true;
+ el('diag-run').disabled=true;for(const id of ['device-type','diag-suite','diag-size','diag-extended','performance-route'])el(id).disabled=true;el('diag-cancel').hidden=false;el('diag-download').hidden=true;
  const mode=el('diag-size').value,[width,height]=mode==='24'?[6000,4000]:mode==='12'?[4000,3000]:[320,240];
- const extended=el('diag-extended').checked;
- const report={version:'3.1.0-rc.1',time:new Date().toISOString(),device:el('device-type').value,platform:navigator.platform||'No disponible',standalone:standalone(),secureContext:isSecureContext,serviceWorker:'serviceWorker' in navigator,webgl2Available:null,scope:'Imagen sintética; no equivale a fotos reales, instalación PWA física ni validación de GPU de alta profundidad. No se envía información.',extended,status:'running',width,height};
+ const suite=el('diag-suite').value,extended=suite==='full'&&el('diag-extended').checked;
+ const report={version:DIAG_BUILD,build:DIAG_BUILD,diagnosticSchema:3,suite,browser:navigator.userAgent||'No disponible',estimatedRGBA16Bytes:width*height*8,time:new Date().toISOString(),device:el('device-type').value,platform:navigator.platform||'No disponible',standalone:standalone(),secureContext:isSecureContext,serviceWorker:'serviceWorker' in navigator,webgl2Available:null,scope:'Imagen sintética; no equivale a fotos reales, instalación PWA física ni validación de GPU de alta profundidad. No se envía información.',extended,status:'running',width,height};
  try{
-  el('diag-status').textContent='Comprobando motor de vista previa y PWA…';const probe=document.createElement('canvas'),gl=probe.getContext('webgl2');report.webgl2Available=!!gl;gl?.getExtension('WEBGL_lose_context')?.loseContext();verifyGpuBlur();report.gpuPreview={guardPassed:gpuAvailable,adaptiveFaster:gpuFaster,reason:gpuReason,scope:'Desenfoque clásico 8 bits; exportación CPU'};report.pwa={standalone:standalone(),manifest:false,icons:0,serviceWorkerRegistered:false};try{const r=await fetch('./manifest.webmanifest',{signal});const m=await r.json();report.pwa.manifest=r.ok&&m.name==='Lomo PRO'&&m.display==='standalone';for(const icon of m.icons||[]){const result=await fetch(icon.src,{signal});if(result.ok&&result.headers.get('content-type')?.includes('image/png'))report.pwa.icons++}report.pwa.serviceWorkerRegistered=!!(await navigator.serviceWorker?.getRegistration('./'))}catch(e){report.pwa.error=e.message}
-  const mod=await import('./engine/diagnostic.js');Object.assign(report,await mod.diagnostic(PRESETS,width,height,msg=>el('diag-status').textContent=msg,signal,extended));
-  report.status=report.tests.every(t=>t.ok)&&report.pwa.manifest&&report.pwa.icons===4?'passed':'failed';el('diag-status').textContent=report.status==='passed'?'Prueba sintética superada. Descarga el informe JSON.':'La prueba ha detectado diferencias. Descarga el informe.';
+  el('diag-status').textContent='Comprobando motor de vista previa y PWA…';const probe=document.createElement('canvas'),gl=probe.getContext('webgl2');report.webgl2Available=!!gl;gl?.getExtension('WEBGL_lose_context')?.loseContext();verifyGpuBlur();report.gpuPreview={guardPassed:gpuAvailable,adaptiveFaster:gpuFaster,reason:gpuReason,scope:'Desenfoque clásico 8 bits; exportación CPU'};report.pwa={standalone:standalone(),manifest:false,icons:0,serviceWorkerRegistered:false,manifestCredentials:document.querySelector('link[rel="manifest"]')?.crossOrigin||null,installOfferSeen,installOutcome};try{const r=await fetch('./manifest.webmanifest',{signal,credentials:'include',cache:'no-store'});const m=await r.json();report.pwa.manifest=r.ok&&m.name==='Lomo PRO'&&m.display==='standalone';for(const icon of m.icons||[]){const result=await fetch(icon.src,{signal});if(result.ok&&result.headers.get('content-type')?.includes('image/png')){const png=new DataView(await (await result.blob()).slice(0,24).arrayBuffer()),[iw,ih]=icon.sizes.split('x').map(Number);if(png.byteLength===24&&png.getUint32(0)===0x89504e47&&png.getUint32(16)===iw&&png.getUint32(20)===ih)report.pwa.icons++}}report.pwa.serviceWorkerRegistered=!!(await navigator.serviceWorker?.getRegistration('./'))}catch(e){report.pwa.error=e.message}
+  const show=msg=>el('diag-status').textContent=msg;
+  const fallback=async()=>{
+   let tmp=suite==='full'?await (await import('./engine/diagnostic.js')).diagnostic(PRESETS,width,height,show,signal,extended):{width,height,megapixels:width*height/1e6,engine:'CPU RGBA16 por bandas',tests:[]};
+   const g=await (await import('./engine/geometry-diagnostic.js')).geometryDiagnostic(PRESETS,width,height,show,signal,{large:suite==='geometry'});tmp.geometry=g.geometry;tmp.tests.push(...g.tests);return tmp;
+  };
+  const measure=await withPerformanceWorker({kind:'diagnostic',width,height,presets:PRESETS,suite,extended},null,null,show,signal,fallback);
+  Object.assign(report,measure.result,{processingRoute:measure.route,elapsedMs:measure.elapsedMs,workerAvailable:typeof Worker!=='undefined',fallbackReason:measure.fallbackReason||null});
+  report.pwa.resourcesPassed=report.pwa.manifest&&report.pwa.icons===4&&report.pwa.serviceWorkerRegistered;report.status=report.tests.every(t=>t.ok)&&report.pwa.resourcesPassed?'passed':'failed';el('diag-status').textContent=report.status==='passed'?'Prueba sintética superada. Descarga el informe JSON.':'La prueba ha detectado diferencias. Descarga el informe.';
  }catch(e){report.status=e.name==='AbortError'?'cancelled':'failed';report.error=String(e.message||e);el('diag-status').textContent=report.status==='cancelled'?'Prueba cancelada.':'Prueba incompleta: '+report.error}
- finally{controller=null;diagResult=report;el('diag-run').disabled=false;el('diag-cancel').hidden=true;el('diag-download').hidden=false;endHeavy(lock)}
+ finally{controller=null;report.manual=manualReport();diagResult=report;el('diag-run').disabled=false;for(const id of ['device-type','diag-suite','diag-size','performance-route'])el(id).disabled=false;el('diag-suite').onchange();el('diag-cancel').hidden=true;el('diag-download').hidden=false;endHeavy(lock)}
 };
-el('diag-download').onclick=()=>{if(diagResult)saveBlob(new Blob([JSON.stringify(diagResult,null,2)],{type:'application/json'}),'Lomo_PRO_diagnostico_3.1.0-rc.1_'+diagResult.device.replace(/[^\w-]/g,'-')+'_'+diagResult.width+'x'+diagResult.height+'.json')};
+el('diag-download').onclick=()=>{if(diagResult){diagResult.manual=manualReport();saveBlob(new Blob([JSON.stringify(diagResult,null,2)],{type:'application/json'}),'Lomo_PRO_diagnostico_'+DIAG_BUILD+'_'+diagResult.suite+'_'+diagResult.device.replace(/[^\w-]/g,'-')+'_'+diagResult.width+'x'+diagResult.height+'.json')}};
 })();
