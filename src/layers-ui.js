@@ -55,7 +55,7 @@ async function initLayers(){
   if(!isLomo&&c.group){const buttons=make('div');buttons.className='tonal-actions';root.append(buttons);for(const state of [true,false])addButton(buttons,state?'Activar grupo':'Desactivar grupo',()=>mutate(a=>a.filter(l=>l.group===c.group).forEach(l=>l.enabled=state),'Visibilidad del grupo'))}
   $('#layers-info').textContent=list.length+' / 32 capas adicionales · '+(isLomo?'Filtro Lomo independiente':c.name)+' · sin alterar la geometría';
  }
- function isolate(group=false){if(!source)return;try{const p=api.isolatedRecipe(params,selected,group);window.resetComparison?.();output(origCtx,source,p);$('#left-label').textContent='Aislado · '+(group?current().group:current().name||'Filtro Lomo')+' (captura)';mode='compare';setMode();$('#layers-info').textContent='Izquierda: captura aislada. Derecha y exportación: edición completa.'}catch(e){status.textContent=e.message}}
+ function isolate(group=false){if(!source)return;try{const p=api.isolatedRecipe(params,selected,group);window.resetComparison?.();window.setCompareSnapshot?.(p,'Aislado · '+(group?current().group:current().name||'Filtro Lomo')+' (captura)');mode='compare';setMode();$('#layers-info').textContent='Izquierda: captura aislada. Derecha y exportación: edición completa.'}catch(e){status.textContent=e.message}}
  $('#layer-isolate').onclick=()=>isolate(false);
  $('#layer-isolate-group').onclick=()=>isolate(true);
  $('#layer-isolate-exit').onclick=()=>$('#compare-original').click();

@@ -44,3 +44,16 @@ export async function encode16({width:w,height:h,data,readBand},params,format,on
 }
 
 export * as project from './project.js';
+export * as geometry from './geometry.js';
+export async function render16Bands({width:w,height:h,data,readBand},params,write,progress,signal){
+ const margin=marginFor(w,h,params),rows=Math.max(1,Math.min(128,Math.floor(1.5e6/w)-2*margin));
+ if(w*h>TIFF_LIMIT||w<1||h<1||(rows+2*margin)*w>6e6)throw Error('Dimensiones o margen óptico excesivo.');
+ for(let y=0;y<h;y+=rows){if(signal?.aborted)throw new DOMException('Cancelado','AbortError');const n=Math.min(rows,h-y),s=Math.max(0,y-margin),end=Math.min(h,y+n+margin),band=data?data.subarray(s*w*4,end*w*4):await readBand(s,end-s);if(!(band instanceof Uint16Array)||band.length!==(end-s)*w*4)throw Error('Banda inválida');
+ await write(filter16Band(band,w,h,params,y,n,s),y,n,band.subarray((y-s)*w*4,(y-s+n)*w*4));progress?.(Math.round((y+n)*100/h));await new Promise(r=>setTimeout(r,0))}
+ if(signal?.aborted)throw new DOMException('Cancelado','AbortError');
+}
+export async function encodeRendered16(data,w,h,format,progress,signal,options={}){
+ const rows=Math.max(1,Math.min(128,Math.floor(1.5e6/w))),profile=options.profile||'srgb',transform=outputTransform(profile),meta=options.metadata||{};
+ const writer=format==='tiff16'?tiffWriter(w,h,rows,meta,transform.icc,profile):await png16Writer(w,h,transform.icc,meta,profile);
+ try{for(let y=0;y<h;y+=rows){if(signal?.aborted)throw new DOMException('Cancelado','AbortError');const n=Math.min(rows,h-y);await writer.append(transform.convert(data.subarray(y*w*4,(y+n)*w*4)));progress?.(Math.round((y+n)*100/h));await new Promise(r=>setTimeout(r,0))}return await writer.finish()}catch(e){await writer.abort?.();throw e}
+}

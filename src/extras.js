@@ -24,6 +24,16 @@ async function renderBlob(pic,p,fmt,onProgress,signal,options={}){
  const raster=pic.lomo16||{width:w,height:h,readBand:read8};
  let c;
  try{
+  if(io.geometry.geometryActive(p.geometry)){
+   const plan=io.geometry.planGeometry(w,h,p.geometry),high=fmt==='tiff16'||fmt==='png16',g=io.geometry.geometryCollector(plan,high?Uint16Array:Uint8ClampedArray);
+   const report=n=>onProgress?.(Math.round(n*.8));
+   if(high){const source=pic.lomo16||{...raster,readBand:(y,n)=>Uint16Array.from(read8(y,n),x=>x*257)};await io.render16Bands(source,p,g.write,report,signal)}
+   else await render8Bands(raster,p,io,g.write,report,signal,!!pic.lomo16);
+   const result=g.finish();check();
+   if(high)return await io.encodeRendered16(result,plan.width,plan.height,fmt,n=>onProgress?.(80+Math.round(.2*n)),signal,{profile:options.profile,metadata});
+   c=document.createElement('canvas');c.width=plan.width;c.height=plan.height;const cx=c.getContext('2d');if(!cx)throw Error('Lienzo de salida no disponible.');
+   cx.putImageData(new ImageData(result,plan.width,plan.height),0,0);const blob=await new Promise(r=>c.toBlob(r,fmt==='png'?'image/png':'image/jpeg',options.quality??.95));check();if(!blob)throw Error('Exportación fallida');onProgress?.(100);return io.embedMetadata(blob,metadata,'srgb');
+  }
   if(fmt==='tiff16'||fmt==='png16'){
    const source=pic.lomo16||{...raster,readBand:(y,n)=>Uint16Array.from(read8(y,n),x=>x*257)};
    return await io.encode16(source,p,fmt,onProgress,signal,{profile:options.profile,metadata});
@@ -44,10 +54,11 @@ function parsePreset(obj){if(obj?.version!=='2.1'||!obj.controls||typeof obj.nam
 function initExtras(){
  $('#auto').onclick=()=>{select(choosePreset(sceneRecommendations[$('#scene').value]));status.textContent='Filtro recomendado aplicado (según tipo de escena).'};
  const menu=$('#compare-filter');for(const p of PRESETS){const o=document.createElement('option');o.value=p.name;o.textContent=p.name;menu.append(o)};menu.value='Classic';
- let left=null;function drawLeft(){if(!source)return;if(left){output(origCtx,source,left);$('#left-label').textContent=left.name+' '+left.i+' %'}else{origCtx.putImageData(source,0,0);$('#left-label').textContent='Original'}}
- $('#compare-variant').onclick=()=>{left={...choosePreset(menu.value),i:+$('#compare-intensity').value};drawLeft();mode='compare';setMode()};$('#compare-intensity').oninput=()=>{$('#compare-intensity-value').textContent=$('#compare-intensity').value+' %';if(left){left.i=+$('#compare-intensity').value;drawLeft()}};
- $('#compare-original').onclick=()=>{left=null;drawLeft();mode='compare';setMode()};
- window.resetComparison=()=>{left=null;$('#left-label').textContent='Original'};
+ let left=null,specialLabel=null;function drawLeft(){if(!source)return;if(left){output(origCtx,source,left);$('#left-label').textContent=specialLabel||left.name+' '+left.i+' %'}else{putPreview(origCtx,source.data,source.width,source.height);$('#left-label').textContent='Original'}}
+ window.drawCompareLeft=drawLeft;window.setCompareSnapshot=(p,label)=>{left=cloneState(p);specialLabel=label;drawLeft()};
+ $('#compare-variant').onclick=()=>{specialLabel=null;left={...choosePreset(menu.value),i:+$('#compare-intensity').value};drawLeft();mode='compare';setMode()};$('#compare-intensity').oninput=()=>{$('#compare-intensity-value').textContent=$('#compare-intensity').value+' %';if(left&&!specialLabel){left.i=+$('#compare-intensity').value;drawLeft()}};
+ $('#compare-original').onclick=()=>{left=null;specialLabel=null;drawLeft();mode='compare';setMode()};
+ window.resetComparison=()=>{left=null;specialLabel=null;$('#left-label').textContent='Original'};
  $('#reference').onchange=async e=>{const f=e.target.files[0];if(!f||!img)return;const picture=img;status.textContent='Comparando características de color y contraste…';try{const ref=await decodeFile(f);if(img!==picture)throw Error();const matched=matchReference(picture,ref);select(matched);status.textContent='Aproximación de referencia: '+matched.name+' · puedes ajustar los controles.'}catch{status.textContent='No se pudo analizar la referencia.'}finally{e.target.value=''}};
  $('#export-preset').onclick=()=>{const p={version:'2.1',name:params.name,base:params.base||params.name,controls:Object.fromEntries([...controls.map(([k])=>[k,params[k]]),['seed',params.seed]])};saveBlob(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}),safeName(p.name)+'-lomo-v2.1.json');status.textContent='Preset JSON preparado.'};
  $('#import-preset').onclick=()=>$('#preset-file').click();
@@ -63,7 +74,7 @@ $('#batch-save-ready').onclick=()=>{if(!batchJob?.ready)return;saveBlob(batchJob
 $('#batch-next').onclick=()=>{if(!batchJob?.ready)return;batchJob.ready=null;batchButtons();nextIndividual()};batchButtons()}
 async function startBatch(){
  const files=Array.from($('#batch-files').files);if(!files.length){$('#batch-status').textContent='Selecciona fotografías.';return}if(files.length>100){$('#batch-status').textContent='Máximo 100 fotografías por lote.';return}
- const lock=startHeavy('lote fotográfico',s=>$('#batch-status').textContent=s);if(!lock)return;const job={lock,running:false,files,params:cloneState(params),format:$('#format').value,options:exportSettings(),mode:$('#batch-mode').value,index:0,downloaded:0,failed:0,ready:null,cancelled:false,controller:new AbortController()};batchJob=job;batchButtons();
+ const lock=startHeavy('lote fotográfico',s=>$('#batch-status').textContent=s);if(!lock)return;const job={lock,running:false,files,params:cloneState(params),format:$('#format').value,options:exportSettings(),mode:$('#batch-mode').value,index:0,downloaded:0,failed:0,ready:null,cancelled:false,controller:new AbortController()};if(!$('#batch-geometry').checked)delete job.params.geometry;batchJob=job;batchButtons();
  if(job.mode==='individual'){nextIndividual();return}
  const results=[];let total=0;job.running=true;try{for(let i=0;i<files.length;i++){
   if(job.cancelled)return;$('#batch-status').textContent='ZIP · '+(i+1)+' / '+files.length;await new Promise(r=>setTimeout(r,0));

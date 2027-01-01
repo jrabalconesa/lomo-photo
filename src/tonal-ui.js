@@ -10,8 +10,12 @@ async function initTonal(){
   $('#histogram-full').disabled=true;$('#histogram-cancel').hidden=false;full=null;
   try {const raster=pic.lomo16||{width:w,height:h,readBand:(y,n)=>{c.width=w;c.height=n;const cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(pic,0,y,w,n,0,0,w,n);const d=cx.getImageData(0,0,w,n).data;return depth===16?Uint16Array.from(d,x=>x*257):d}};
    if(!pic.lomo16)c=document.createElement('canvas');
-   const progress=n=>$('#histogram-full-status').textContent='Analizando '+n+' %';const hs=depth===16?await fullModule.fullHistogram(raster,p,progress,job.signal):await histogram8Bands(raster,p,io,progress,job.signal,!!pic.lomo16);
-   if(key!==imageKey())throw Error('El ajuste cambió durante el análisis. Recalcula.');full={key,...hs};$('#histogram-full-status').textContent=w+' × '+h+' px · salida sRGB '+depth+' bits antes del perfil ICC y codificación.';draw();
+   const progress=n=>$('#histogram-full-status').textContent='Analizando '+n+' %';let hs;
+   if(io.geometry.geometryActive(p.geometry)){const plan=io.geometry.planGeometry(w,h,p.geometry),Type=depth===16?Uint16Array:Uint8ClampedArray,edited=io.geometry.geometryCollector(plan,Type),orig=io.geometry.geometryCollector(plan,Type),write=(result,y,n,input)=>{edited.write(result,y,n);orig.write(depth===8&&input instanceof Uint16Array?io.to8(input):input,y,n)};
+   if(depth===16)await io.render16Bands(raster,p,write,progress,job.signal);else await render8Bands(raster,p,io,write,progress,job.signal,!!pic.lomo16);
+   hs={edited:t.histogram(edited.finish()),original:t.histogram(orig.finish()),width:plan.width,height:plan.height};}
+   else hs=depth===16?await fullModule.fullHistogram(raster,p,progress,job.signal):await histogram8Bands(raster,p,io,progress,job.signal,!!pic.lomo16);
+   if(key!==imageKey())throw Error('El ajuste cambió durante el análisis. Recalcula.');full={key,...hs};$('#histogram-full-status').textContent=hs.width+' × '+hs.height+' px · salida sRGB '+depth+' bits antes del perfil ICC y codificación.';draw();
   }catch(e){$('#histogram-full-status').textContent=e.name==='AbortError'?'Análisis cancelado.':e.message}
   finally{if(c)c.width=c.height=1;fullJob=null;$('#histogram-full').disabled=false;$('#histogram-cancel').hidden=true;endHeavy(token)}
  };
@@ -24,7 +28,7 @@ async function initTonal(){
  function cancelPicker(){picker=null;wrap.style.cursor='';$('#picker-info').textContent='Muestreo de la foto original, independiente de la comparación.'}
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&picker)cancelPicker()});
  wrap.addEventListener('click',e=>{if(!picker||!source||e.target.closest('#divider'))return;
-  const r=wrap.getBoundingClientRect(),scale=Math.min(r.width/source.width,r.height/source.height),left=r.left+(r.width-source.width*scale)/2,top=r.top+(r.height-source.height*scale)/2,x=Math.floor((e.clientX-left)/scale),y=Math.floor((e.clientY-top)/scale);
+  const r=wrap.getBoundingClientRect(),plan=previewPlan(),[sx,sy]=io.geometry.pointInSource(plan,(e.clientX-r.left)/r.width*plan.width-.5,(e.clientY-r.top)/r.height*plan.height-.5),x=Math.round(sx),y=Math.round(sy);
   if(x<0||y<0||x>=source.width||y>=source.height)return;const d=source.data16||source.data,k=(y*source.width+x)*4;if(!d[k+3]){$('#picker-info').textContent='Punto transparente: elige otro.';return}const rgb=Array.from(d.subarray(k,k+3),v=>d instanceof Uint16Array?v/257:v),kind=picker;
   try{const values=t.sampledLevels(layer('levels').channels,lc,rgb,kind);update('levels',l=>l.channels=values,'Cuentagotas '+({black:'negro',gray:'gris',white:'blanco'}[kind]));cancelPicker();$('#picker-info').textContent='Muestra RGB '+rgb.map(v=>Math.round(v)).join(' / ')}catch(err){$('#picker-info').textContent=err.message}
  });
@@ -65,7 +69,7 @@ async function initTonal(){
  function draw(){
   if(!source)return;overlay();if(full&&full.key!==imageKey()){full=null;$('#histogram-full-status').textContent='Ajuste cambiado; vuelve a calcular el histograma completo.'}if(!$('#histogram-panel').open)return;const chart=$('#histogram-graph'),c=chart.getContext('2d'),w=chart.width,h=chart.height;
   const mode=$('#histogram-source').value,ch=$('#histogram-channel').value,log=$('#histogram-log').checked,series=ch==='rgb'?['r','g','b']:[ch];
-  const list=[];if(mode!=='edited')list.push(['Original',(full?.original||t.histogram(source.data16||source.data))]);if(mode!=='original')list.push(['Resultado',(full?.edited||t.histogram(ctx.getImageData(0,0,canvas.width,canvas.height).data))]);
+  const list=[];if(mode!=='edited')list.push(['Original',(full?.original||t.histogram(geometryPreviewData(source.data16||source.data,source.width,source.height).data))]);if(mode!=='original')list.push(['Resultado',(full?.edited||t.histogram(ctx.getImageData(0,0,canvas.width,canvas.height).data))]);
   const scale=v=>log?Math.log1p(v):v;let max=1;for(const [,hs] of list)for(const k of series)for(const v of hs.bins[k])max=Math.max(max,scale(v));
   c.fillStyle='#141b17';c.fillRect(0,0,w,h);for(const [name,hs] of list)for(const k of series){const bins=hs.bins[k];c.beginPath();c.moveTo(0,h);for(let i=0;i<256;i++)c.lineTo(i/255*w,h-scale(bins[i])/max*(h-5));c.lineTo(w,h);c.closePath();c.fillStyle=colors[k];c.globalAlpha=name==='Original'?.20:.4;c.fill();c.strokeStyle=colors[k];c.globalAlpha=.85;c.stroke()}c.globalAlpha=1;
   const threshold=+$('#histogram-threshold').value||0;$('#histogram-info').textContent=(full?'Resolución completa · ':'Vista previa · ')+list.map(([name,hs])=>name+': '+series.map(k=>{const {low,high}=t.clippingCounts(hs.bins[k],threshold);return t.channelLabels[k]+' sombras '+(100*low/Math.max(1,hs.n)).toFixed(1)+'%, luces '+(100*high/Math.max(1,hs.n)).toFixed(1)+'%'}).join(' · ')).join(' / ')

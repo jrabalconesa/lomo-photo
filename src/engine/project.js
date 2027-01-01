@@ -1,3 +1,4 @@
+import {normalizeGeometry} from './geometry.js';
 import {adjustmentTypes,normalizedParams} from './adjustment-layers.js';
 import {defaultMask,maskNames,blendNames,combineNames} from './composite.js';
 import {defaultTonal,channels,normalizeLevels,normalizeCurve} from './tonal.js';
@@ -24,7 +25,7 @@ function recipe(raw,presets,controls,advanced){
  const d={...copy(base),name:safe(raw.name,50),description:safe(raw.description,160)||base.description,i:75};if(raw.base)d.base=base.name;
  for(const [k,,min,max] of controls){const v=k==='i'?(raw[k]??75):raw[k];if(!finite(v,min,max))throw Error('Control inválido: '+k);d[k]=v}
  if(!Number.isInteger(raw.seed)||!finite(raw.seed,0,2147483647))throw Error('Semilla inválida');d.seed=raw.seed;
- if(advanced){if(raw.tonal)d.tonal=validatedTonal(raw.tonal);if(raw.layers)d.layers=validatedLayers(raw.layers);if(raw.lomo)d.lomo=composite(raw.lomo)}
+ if(advanced){if(raw.tonal)d.tonal=validatedTonal(raw.tonal);if(raw.layers)d.layers=validatedLayers(raw.layers);if(raw.lomo)d.lomo=composite(raw.lomo);if(raw.geometry)d.geometry=normalizeGeometry(raw.geometry)}
  return d
 }
 export function validateState(s,presets,controls){if(!s||!s.preset||!s.params)throw Error('Estado inválido');return {preset:recipe(s.preset,presets,controls,false),params:recipe(s.params,presets,controls,true)}}

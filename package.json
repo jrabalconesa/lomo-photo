@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/regression.mjs && node tests/history.mjs && node tests/precision.mjs && node tests/tonal.mjs && node tests/layers.mjs && node tests/project.mjs && node tests/export.mjs && node tests/diagnostic.mjs && node tests/full-histogram.mjs && node tests/isolation.mjs && node tests/classic-bands.mjs && node tests/gate-histogram.mjs && node tests/static.mjs"
+    "test": "node tests/regression.mjs && node tests/history.mjs && node tests/precision.mjs && node tests/tonal.mjs && node tests/layers.mjs && node tests/project.mjs && node tests/export.mjs && node tests/diagnostic.mjs && node tests/full-histogram.mjs && node tests/isolation.mjs && node tests/classic-bands.mjs && node tests/gate-histogram.mjs && node tests/geometry.mjs && node tests/static.mjs"
   },
-  "version": "2.9.4"
+  "version": "3.1.0-rc.1"
 }

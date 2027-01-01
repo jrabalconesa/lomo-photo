@@ -17,7 +17,7 @@ async function initProjects(){
  }catch(err){message('No se pudo abrir proyecto: '+err.message)}finally{busy=false;sync()}};
  $('#version-save').onclick=()=>{if(!source)return;if(history.versions.length>=24){message('Máximo de 24 versiones por proyecto.');return}const label=prompt('Nombre de la versión','Versión '+(history.versions.length+1));if(!label?.trim())return;history.versions.push({label:label.trim().slice(0,80),state:snapshot()});sync();$('#version-list').value=String(history.versions.length-1);message('Versión guardada en la sesión; exporta el proyecto para conservarla.');window.queueRecovery?.()};
  $('#version-restore').onclick=()=>{const v=history.versions[Number($('#version-list').value)];if(!v)return;history.commit(v.state,'Restaurar '+v.label);restoreState(history.current());message('Versión restaurada')};
- $('#version-compare').onclick=()=>{const v=history.versions[Number($('#version-list').value)];if(!v||!source)return;window.resetComparison?.();output(origCtx,source,v.state.params);$('#left-label').textContent=v.label;mode='compare';setMode();message('Comparando versión con ajuste actual')};
+ $('#version-compare').onclick=()=>{const v=history.versions[Number($('#version-list').value)];if(!v||!source)return;window.resetComparison?.();window.setCompareSnapshot?.(v.state.params,v.label+' · encuadre actual');mode='compare';setMode();message('Comparando versión con ajuste actual')};
  window.syncProjects=sync;sync();
  // Recovery is off at every new load, preventing overwrite before a user restores a prior draft.
  const rec=await import('/engine/recovery.js');let timer=null,writing=false,pending=false,hashFile=null,hashValue=null;
