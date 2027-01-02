@@ -4,11 +4,13 @@ import {srgbICC} from './srgb-profile.js';
 import {outputTransform} from './output-color.js';
 export {outputProfiles} from './output-color.js';
 export {readPhotoMetadata,selectMetadata,embedMetadata,metadataAvailability} from './metadata.js';
-import {filter16Band as rawBand,marginFor as legacyMargin} from './precise.js';
+import {filter16Band as rawBand,marginFor as legacyMargin,preview16Raw,opticalBlur16} from './precise.js';
 import {advancedActive,extraHalo,runLayers,compositeLomo} from './layers.js';
 export * as layers from './layers.js';
 import {applyTonal} from './tonal.js';
 export * as tonal from './tonal.js';
+export * as gpu16 from './gpu16.js';
+export {preview16Raw,opticalBlur16};
 export {decodeTIFF,downsample16,to8,TIFF_LIMIT,applyTonal,advancedActive};
 export function marginFor(w,h,p){return legacyMargin(w,h,p)+extraHalo(p.layers,w)}
 export function filter16Band(data,w,h,p,y=0,n=h,offset=0){
@@ -61,20 +63,21 @@ export async function encodeRendered16(data,w,h,format,progress,signal,options={
 // Preview-only incremental checkpoints. The canonical full-resolution path above is unchanged.
 // Each key includes the ordered prefix, original revision, dimensions, depth and algorithm build;
 // stages that follow the edited node are invalidated automatically. No persistent storage.
-export function filter16PreviewCached(data,w,h,p,cache,sourceKey){
- if(!cache)return filter16(data,w,h,p);
- let prefix=[sourceKey,w,h,16,'3.2.0'],current=data;
- const step=(name,settings,fn)=>{prefix.push([name,settings]);const key=JSON.stringify(prefix),hit=cache.get(key);if(hit){current=hit;return}const result=fn(current);if(result!==current)cache.set(key,result);current=result};
+export function filter16PreviewCached(data,w,h,p,cache,sourceKey,backend=null){
+ if(!cache&&!backend)return filter16(data,w,h,p);
+ let prefix=[sourceKey,w,h,16,'3.2.1-rc.1',backend?.id||'cpu'],current=data;
+ const tonal=(a,l,stage)=>backend?.tonal?backend.tonal(a,w,h,l,stage):applyTonal(a,l,stage);
+ const step=(name,settings,fn)=>{prefix.push([name,settings]);const key=JSON.stringify(prefix),hit=cache?.get(key);if(hit){current=hit;return}const result=fn(current);if(result!==current)cache?.set(key,result);current=result};
  const pre=(p.tonal||[]).filter(l=>l.stage==='pre'),post=(p.tonal||[]).filter(l=>l.stage==='post'),active=advancedActive(p);
  const rawParams=Object.fromEntries(Object.entries(p).filter(([k])=>!['geometry','layers','tonal','lomo'].includes(k)));
- step('pre-tonal',pre,a=>applyTonal(a,p.tonal,'pre'));
+ step('pre-tonal',pre,a=>tonal(a,p.tonal,'pre'));
  if(active)for(const l of (p.layers||[]).filter(l=>l.stage==='pre'&&l.enabled&&l.opacity>0))step('pre-layer',[p.seed||21,l],a=>runLayers(a,w,h,{...p,layers:[l]},'pre',0,h));
  const before=current;
- step('revelado',[active,rawParams,active?p.lomo?.enabled!==false:true],a=>active&&p.lomo?.enabled===false?a:rawBand(a,w,h,p,0,h,0));
+ step('revelado',[active,rawParams,active?p.lomo?.enabled!==false:true],a=>active&&p.lomo?.enabled===false?a:preview16Raw(a,w,h,p,backend?.blur));
  if(active){
   step('fusion-lomo',[p.lomo||null,p.i],a=>compositeLomo(before,a,w,h,0,p));
   for(const l of (p.layers||[]).filter(l=>l.stage==='post'&&l.enabled&&l.opacity>0))step('post-layer',[p.seed||21,l],a=>runLayers(a,w,h,{...p,layers:[l]},'post',0,h));
  }
- step('post-tonal',post,a=>applyTonal(a,p.tonal,'post'));
+ step('post-tonal',post,a=>tonal(a,p.tonal,'post'));
  return current;
 }

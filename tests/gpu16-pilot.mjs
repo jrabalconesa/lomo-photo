@@ -1,0 +1,22 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';
+import * as io from '../src/engine/io.js';
+import {tonalTable16,lookupTonal16,compare16,GPU16Preview} from '../src/engine/gpu16.js';
+const ramp=Uint16Array.from({length:65536*4},(_,i)=>{const j=Math.floor(i/4);return i%4===0?j:i%4===1?65535-j:i%4===2?(j*17431)&65535:(j*9137)&65535}),original=ramp.slice();
+const nodes=[{type:'levels',stage:'post',enabled:true,opacity:86,channels:{rgb:{black:14,white:241,gamma:1.72,outBlack:9,outWhite:248},r:{black:3,white:252,gamma:.81,outBlack:0,outWhite:255}}},{type:'curves',stage:'post',enabled:true,opacity:65,channels:{rgb:[[0,0],[64,39],[128,128],[192,216],[255,255]],b:[[0,22],[96,108],[255,247]]}}];
+const table=tonalTable16(nodes,'post');assert.equal(table.length,262144);
+assert.deepEqual(lookupTonal16(ramp,table),io.applyTonal(ramp,nodes,'post'));assert.deepEqual(ramp,original);
+assert.equal(tonalTable16(nodes,'pre'),null);
+assert.equal(tonalTable16([{...nodes[0],channels:{lum:{gamma:1.4}}}],'post'),null);
+assert.equal(tonalTable16([{type:'hsl',stage:'post',enabled:true,opacity:100,params:{amount:50}}],'post'),null);
+const x=new Uint16Array([3,5,7,9]),y=new Uint16Array([2,5,7,10]);assert.deepEqual(compare16(x,y),{maxError:1,alphaError:1,mismatches:2});assert.equal(compare16(x,new Uint8Array(4)).maxError,65535);
+assert.throws(()=>new GPU16Preview({getContext:()=>null}),/WebGL2/);
+console.log('PASS LUT tonal RGBA16: los 65.536 códigos por canal, orden de nodos, alfa, original y rechazo de operaciones no separables');
+let blurCalls=0,tonalCalls=0;const backend={id:'test-cpu-adapter',blur:(...a)=>{blurCalls++;return io.opticalBlur16(...a)},tonal:(a,w,h,l,s)=>{tonalCalls++;const t=tonalTable16(l,s);return t?lookupTonal16(a,t):io.applyTonal(a,l,s)}};
+const w=143,h=111,data=ramp.slice(0,w*h*4),before=data.slice(),presets=JSON.parse(fs.readFileSync('src/presets.json'));
+for(const p of presets){const settings={...p,i:75,tonal:nodes},ref=io.filter16(data,w,h,settings),out=io.filter16PreviewCached(data,w,h,settings,null,'test-original',backend);assert.deepEqual(out,ref,p.name)}
+assert.ok(blurCalls>0&&tonalCalls>0);assert.deepEqual(data,before);
+let cacheMap=new Map(),cache={get:k=>cacheMap.get(k),set:(k,v)=>cacheMap.set(k,v)},p={...presets[0],i:75,tonal:nodes};const a=io.filter16PreviewCached(data,w,h,p,cache,'x',backend);const n=blurCalls;assert.deepEqual(io.filter16PreviewCached(data,w,h,p,cache,'x',backend),a);assert.equal(blurCalls,n);
+assert.deepEqual(io.filter16PreviewCached(data,w,h,p,cache,'x'),a);
+assert.ok([...cacheMap.keys()].some(k=>k.includes('test-cpu-adapter'))&&[...cacheMap.keys()].some(k=>k.includes('"cpu"')));
+const tif=await io.encode16({width:w,height:h,data},p,'tiff16');assert.deepEqual((await io.decodeTIFF(tif)).data,io.filter16(data,w,h,p));assert.equal(blurCalls,n);
+console.log('PASS 30 recetas CPU con adaptador de vista previa, separación de caché y exportación TIFF16 canónica (sin backend GPU)');

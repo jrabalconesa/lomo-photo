@@ -54,7 +54,7 @@ function previewBlur(input,w,h,r,c=3){
  try{const a=gpuBlur.render(input,w,h,r,c);gpuUsed=true;return a}catch(e){gpuAvailable=false;gpuReason='Respaldo CPU: '+e.message;try{gpuBlur?.close()}catch{}gpuBlur=null;return opticalBlur(input,w,h,r,c)}
 }
 function initGpu(){
- const select=document.querySelector('#engine-mode');select.onchange=()=>{gpuMode=select.value;schedule()};
- document.querySelector('#gpu-check').onclick=()=>{verifyGpuBlur();document.querySelector('#gpu-info').textContent=gpuReason;schedule()};
+ const select=document.querySelector('#engine-mode');select.onchange=()=>{gpuMode=select.value;schedule();if(gpuMode==='gpu'&&!gpu16Report.checked)verifyGpu16().then(schedule).catch(()=>{})};
+ document.querySelector('#gpu-check').onclick=async()=>{const button=document.querySelector('#gpu-check');button.disabled=true;try{verifyGpuBlur();document.querySelector('#gpu-info').textContent=gpuReason;await verifyGpu16(true)}finally{button.disabled=false;schedule()}};
 }
-function showGpuState(high){document.querySelector('#engine-indicator').textContent=high?'CPU · precisión alta':gpuUsed?'Híbrido · WebGL2 + CPU':'CPU · edición local';document.querySelector('#gpu-info').textContent=gpuReason}
+function showGpuState(high){document.querySelector('#engine-indicator').textContent=high?(gpu16Used.size?'Híbrido GPU16 + CPU · '+[...gpu16Used].map(x=>x==='tonal'?'tono':'óptica').join(' / '):'Vista 16 bits · CPU o caché'):gpuUsed?'Híbrido · WebGL2 + CPU':'CPU · edición local';document.querySelector('#gpu-info').textContent=gpuReason}

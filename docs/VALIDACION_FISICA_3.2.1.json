@@ -1,0 +1,167 @@
+{
+  "scope": "Pruebas rápidas físicas 3.2.1-rc.1; no equivalen a fotografía real ni rendimiento 12/24 MP. No se incluyen identificadores personales ni User-Agent.",
+  "totals": {
+    "devices": 3,
+    "photographic_checks_passed": 27,
+    "photographic_checks": 27,
+    "optical_cases_passed": 453,
+    "optical_cases": 453,
+    "pwa_resources_passed": 2
+  },
+  "records": [
+    {
+      "device": "MacBook Pro",
+      "report_version": "3.2.1-rc.1",
+      "photographic_checks_passed": 9,
+      "photographic_checks": 9,
+      "reported_status": "passed",
+      "pwa": {
+        "standalone": true,
+        "manifest": true,
+        "icons": 4,
+        "serviceWorkerRegistered": true,
+        "resourcesPassed": true
+      },
+      "gpu8": {
+        "guardPassed": true,
+        "adaptiveFaster": true,
+        "reason": "GPU validada; rápida en muestra",
+        "scope": "Desenfoque clásico 8 bits; exportación CPU"
+      },
+      "gpu16_tonal": {
+        "passed": true,
+        "maxError": 0,
+        "alphaError": 0,
+        "values": 524288,
+        "fixtures": 2,
+        "cpuMs": 34.80000000074506,
+        "gpuMs": 23.800000000745058,
+        "includesTableBuild": true,
+        "adaptiveFaster": true,
+        "reason": "Todos los códigos exactos"
+      },
+      "gpu16_optical": {
+        "passed": true,
+        "maxError": 1,
+        "alphaError": 0,
+        "fixtures": 151,
+        "worst": "Amber",
+        "cpuMs": 194.5,
+        "gpuMs": 190.09999999962747,
+        "adaptiveFaster": false,
+        "tolerance": 1,
+        "reason": "Paridad del revelado RGBA16 superada"
+      },
+      "capability": {
+        "maxTexture": 16384,
+        "fragmentFloatBits": 23,
+        "floatColorBuffer": true,
+        "previewLimitMP": 1.3
+      }
+    },
+    {
+      "device": "Android",
+      "report_version": "3.2.1-rc.1",
+      "photographic_checks_passed": 9,
+      "photographic_checks": 9,
+      "reported_status": "passed",
+      "pwa": {
+        "standalone": true,
+        "manifest": true,
+        "icons": 4,
+        "serviceWorkerRegistered": true,
+        "resourcesPassed": true
+      },
+      "gpu8": {
+        "guardPassed": true,
+        "adaptiveFaster": true,
+        "reason": "GPU validada; rápida en muestra",
+        "scope": "Desenfoque clásico 8 bits; exportación CPU"
+      },
+      "gpu16_tonal": {
+        "passed": true,
+        "maxError": 0,
+        "alphaError": 0,
+        "values": 524288,
+        "fixtures": 2,
+        "cpuMs": 23.700000002980232,
+        "gpuMs": 22.5,
+        "includesTableBuild": true,
+        "adaptiveFaster": false,
+        "reason": "Todos los códigos exactos"
+      },
+      "gpu16_optical": {
+        "passed": true,
+        "maxError": 1,
+        "alphaError": 0,
+        "fixtures": 151,
+        "worst": "Amber",
+        "cpuMs": 127,
+        "gpuMs": 160,
+        "adaptiveFaster": false,
+        "tolerance": 1,
+        "reason": "Paridad del revelado RGBA16 superada"
+      },
+      "capability": {
+        "maxTexture": 8192,
+        "fragmentFloatBits": 23,
+        "floatColorBuffer": true,
+        "previewLimitMP": 1.3
+      }
+    },
+    {
+      "device": "iPad",
+      "report_version": "3.2.1-rc.1",
+      "photographic_checks_passed": 9,
+      "photographic_checks": 9,
+      "reported_status": "failed",
+      "pwa": {
+        "standalone": false,
+        "manifest": true,
+        "icons": 4,
+        "serviceWorkerRegistered": false,
+        "resourcesPassed": false
+      },
+      "gpu8": {
+        "guardPassed": true,
+        "adaptiveFaster": true,
+        "reason": "GPU validada; rápida en muestra",
+        "scope": "Desenfoque clásico 8 bits; exportación CPU"
+      },
+      "gpu16_tonal": {
+        "passed": true,
+        "maxError": 0,
+        "alphaError": 0,
+        "values": 524288,
+        "fixtures": 2,
+        "cpuMs": 6,
+        "gpuMs": 6,
+        "includesTableBuild": true,
+        "adaptiveFaster": false,
+        "reason": "Todos los códigos exactos"
+      },
+      "gpu16_optical": {
+        "passed": true,
+        "maxError": 1,
+        "alphaError": 0,
+        "fixtures": 151,
+        "worst": "Amber",
+        "cpuMs": 43,
+        "gpuMs": 50,
+        "adaptiveFaster": false,
+        "tolerance": 1,
+        "reason": "Paridad del revelado RGBA16 superada"
+      },
+      "capability": {
+        "maxTexture": 16384,
+        "fragmentFloatBits": 23,
+        "floatColorBuffer": true,
+        "previewLimitMP": 1.3
+      }
+    }
+  ],
+  "pending": [
+    "Confirmación Safari/iPad separado: Service Worker API no expuesta en rc.1, modo independiente false. La candidata rc.2 no altera el motor.",
+    "Controles manuales, real 12/24 MP de GPU16, Windows."
+  ]
+}

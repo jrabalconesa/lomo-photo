@@ -39,13 +39,14 @@ function output(c,data,p){
  const w=data.width,h=data.height,high=!!(codec&&(data.data16||codec.advancedActive(p)));
  // Original-coordinate checkpoint before geometry. Cache only CPU-canonical previews of the current original.
  const cacheable=!!codec&&data===source&&(c===ctx||c===origCtx)&&(high||c===origCtx||gpuMode==='cpu'||!gpuAvailable);
+ const backend=high&&c===ctx?highGpuBackend(w,h):null;
  const recipe=cacheable?Object.fromEntries(Object.entries(p).filter(([k])=>k!=='geometry')):null;
- const key=cacheable?JSON.stringify([imageToken,w,h,high?'rgba16-to8':'rgba8','3.2.0',recipe]):null;
+ const key=cacheable?JSON.stringify([imageToken,w,h,high?'rgba16-to8':'rgba8','3.2.1-rc.1',backend?.id||'cpu',recipe]):null;
  let rendered=key?previewCache.get(key):null;
- if(!rendered){if(high){const a=data.data16||Uint16Array.from(data.data,x=>x*257);rendered=codec.to8(key?codec.filter16PreviewCached(a,w,h,p,previewCache,JSON.stringify([imageToken,w,h,!!data.data16])):codec.filter16(a,w,h,p));}else {const pre=codec?codec.applyTonal(data.data,p.tonal,'pre'):data.data;rendered=filterPixels(pre,w,h,p,c===ctx?previewBlur:opticalBlur);if(codec)rendered=codec.applyTonal(rendered,p.tonal,'post')}if(key&&!gpuUsed)previewCache.set(key,rendered)}
+ if(!rendered){if(high){const a=data.data16||Uint16Array.from(data.data,x=>x*257);try{rendered=codec.to8(key?codec.filter16PreviewCached(a,w,h,p,previewCache,JSON.stringify([imageToken,w,h,!!data.data16]),backend):codec.filter16(a,w,h,p))}catch(e){if(!backend)throw e;gpu16Failure('Respaldo CPU: '+e.message);gpu16Used.clear();rendered=codec.to8(codec.filter16(a,w,h,p))}}else {const pre=codec?codec.applyTonal(data.data,p.tonal,'pre'):data.data;rendered=filterPixels(pre,w,h,p,c===ctx?previewBlur:opticalBlur);if(codec)rendered=codec.applyTonal(rendered,p.tonal,'post')}if(key&&!gpuUsed&&(!backend||gpu16Instance))previewCache.set(key,rendered)}
  if(c===ctx||c===origCtx)putPreview(c,rendered,w,h);else c.putImageData(new ImageData(rendered,w,h),0,0)
 }
-function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(!source)return;gpuUsed=false;output(ctx,source,params);window.drawCompareLeft?.();updateExportEstimate();showGpuState(!!(source.data16||codec?.advancedActive(params)));window.drawTonalHistogram?.()})}
+function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(!source)return;gpuUsed=false;gpu16Used.clear();output(ctx,source,params);window.drawCompareLeft?.();updateExportEstimate();showGpuState(!!(source.data16||codec?.advancedActive(params)));window.drawTonalHistogram?.()})}
 function applyCompare(){canvas.style.clipPath=mode==='before'?'inset(0 100% 0 0)':mode==='after'?'none':'inset(0 0 0 '+compare+'%)';$('#divider').style.display=mode==='compare'?'block':'none';$('#divider').style.left=compare+'%';$('#split').value=compare;window.syncClippingOverlay?.()}
 function select(p){endSlider();const edits=Object.fromEntries(['tonal','layers','lomo','geometry'].filter(k=>params[k]!==undefined).map(k=>[k,params[k]]));preset=p;params={...p,i:p.i??75,...edits};record('Filtro '+p.name);syncControls();updateSelected();schedule()}
 function updateSelected(){document.querySelectorAll('.preset').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.name===preset.name)))}

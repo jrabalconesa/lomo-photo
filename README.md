@@ -1,4 +1,4 @@
-# Lomo PRO 3.2.0 — Analogue Collection
+# Lomo PRO 3.2.1 — Analogue Collection
 
 Editor fotográfico no generativo y de procesamiento local. Catálogo oficial de 30 recetas matemáticas sincronizadas con la skill Lomo PRO V2.1. Intensidad 75 % por defecto; mezcla (1-(1-i/100)^2).
 
@@ -63,3 +63,5 @@ Recorte, encuadre, rotación, volteos y enderezado voluntarios, reversibles y ma
 
 ## Sincronización 3.2.0 — Rendimiento
 Web Worker CPU para exportación, lotes, diagnóstico e histograma completo; bandas transferibles con cancelación inmediata, caché incremental acotada y revelado RGBA16 optimizado sin cambiar las recetas oficiales. Edición pública estática: rutas relativas al repositorio, manifiesto PWA e instalación según el navegador, sin MCP ni autenticación privada. Seis diagnósticos sintéticos del motor en dispositivos físicos, 66/66 controles superados a 12/24 MP en MacBook Pro, Android e iPad; Windows y pruebas manuales pendientes. Las mediciones se realizaron en Sites, no certifican el despliegue Pages. Registro agregado: [VALIDACION_FISICA_3.2.json](docs/VALIDACION_FISICA_3.2.json).\n
+## 3.2.1 — Precisión alta GPU y PWA
+Consolida 3.2.1-rc.1/rc.2: vista previa híbrida de niveles/curvas RGBA16 y óptica float32 con paridad y selección adaptativa por dispositivo. Exportación, geometría integral e histograma completo CPU por bandas. 27/27 controles y 453/453 casos ópticos sintéticos en MacBook Pro, Android e iPad; rendimiento real a gran resolución y controles manuales pendientes. Diagnóstico schema 5 distingue recursos PWA del motor, permite copiar la dirección y comprobar instalación. Confirmación manual de funcionamiento del iPad sin nuevo JSON. La edición Pages es pública y procesa fotos localmente, sin MCP ni autenticación.
